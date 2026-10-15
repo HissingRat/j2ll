@@ -6,13 +6,34 @@ import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 
-/** Exact bytecode call shapes covered by the v2 JDK generic-bridge policy batch. */
+/** Exact bytecode call shapes covered by the JDK generic-bridge policies. */
 public final class JdkGenericBridgeFixture {
     private JdkGenericBridgeFixture() {
     }
 
     public static List<CallSpec> calls() {
         return List.of(
+                call(
+                        "decodeNamedCharset",
+                        "([BLjava/lang/String;)Ljava/lang/String;",
+                        "java/lang/String",
+                        "<init>",
+                        "([BLjava/lang/String;)V",
+                        Opcodes.INVOKESPECIAL),
+                call(
+                        "encodeNamedCharset",
+                        "(Ljava/lang/String;Ljava/lang/String;)[B",
+                        "java/lang/String",
+                        "getBytes",
+                        "(Ljava/lang/String;)[B",
+                        Opcodes.INVOKEVIRTUAL),
+                call(
+                        "uuidToString",
+                        "(Ljava/util/UUID;)Ljava/lang/String;",
+                        "java/util/UUID",
+                        "toString",
+                        "()Ljava/lang/String;",
+                        Opcodes.INVOKEVIRTUAL),
                 call(
                         "closeInputStream",
                         "(Ljava/io/InputStream;)V",
@@ -121,6 +142,10 @@ public final class JdkGenericBridgeFixture {
                 null,
                 null);
         method.visitCode();
+        if (call.targetName().equals("<init>")) {
+            method.visitTypeInsn(Opcodes.NEW, call.targetOwner());
+            method.visitInsn(Opcodes.DUP);
+        }
         int local = 0;
         for (Type argument : Type.getArgumentTypes(call.wrapperDescriptor())) {
             method.visitVarInsn(argument.getOpcode(Opcodes.ILOAD), local);

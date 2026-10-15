@@ -22,7 +22,7 @@ import xyz.melodysky.testsupport.JdkGenericBridgeFixture;
 
 class JdkGenericBridgeNativePlannerTest {
     @Test
-    void plansAllExactV2GenericBridgesAsJniBackedLlvmImplementations() {
+    void plansAllExactGenericBridgesAsJniBackedLlvmImplementations() {
         ParsedClass parsedClass = new AsmClassParser()
                 .parse(new ClassFileEntry(
                         "pkg/V2JdkBridgePlan.class",
@@ -51,7 +51,7 @@ class JdkGenericBridgeNativePlannerTest {
                 decisions,
                 methods);
 
-        assertEquals(11, plan.implementations().size());
+        assertEquals(JdkGenericBridgeFixture.calls().size(), plan.implementations().size());
         for (JdkGenericBridgeFixture.CallSpec spec : JdkGenericBridgeFixture.calls()) {
             String wrapperKey = "pkg/V2JdkBridgePlan#" + spec.wrapperName() + "!" + spec.wrapperDescriptor();
             NativeMethodImplementation implementation = plan.implementationFor(wrapperKey).orElseThrow();
@@ -59,6 +59,8 @@ class JdkGenericBridgeNativePlannerTest {
             assertTrue(implementation.passesJniEnv(), wrapperKey);
             if (spec.invokeOpcode() == Opcodes.INVOKESTATIC) {
                 assertTrue(implementation.staticCallKeys().contains(spec.targetMethodKey()), spec.targetMethodKey());
+            } else if (spec.invokeOpcode() == Opcodes.INVOKESPECIAL) {
+                assertTrue(implementation.constructorCallKeys().contains(spec.targetMethodKey()), spec.targetMethodKey());
             } else {
                 assertTrue(implementation.dispatchKeys().contains(spec.targetMethodKey()), spec.targetMethodKey());
             }

@@ -123,6 +123,7 @@ Bridge、synthetic、enum-generated 和 record-generated methods默认按普通�
 
 - String/StringBuilder/StringConcat、System.arraycopy、Math、boxing、Objects、`Thread.sleep(J)V`，以及 `Object.getClass()` / `Class.getClassLoader()` 的env-backed JNI helper。`Object.getClass()` 对null receiver显式产生 `NullPointerException`，非null receiver通过JNI `GetObjectClass` 返回JVM-managed `Class` object。
 - common LambdaMetafactory、LDC MethodHandle direct target 与受限 adapter dispatch。
+- `String(byte[], String)`、`String.getBytes(String)`与`UUID.toString()`使用exact-descriptor JNI bridge，保留JVM字符集转换/替换行为、unsupported-encoding/null异常与返回reference lifetime。`NamedCharsetUuidNativeRuntimeE2eTest`在配置真实host Zig时验证全开protection下的child-JVM parity、typed catch和循环local-ref释放；这不代表non-host runtime证据。
 - validated descriptor matrix内的 collection/formatter/Throwable/Thread/JDK calls可从 native implementation经 JNI dispatch执行；当前额外覆盖class-relative resource stream、InputStream close/read、ByteBuffer parse、`Arrays.fill(byte[], byte)`、Throwable suppression与`privateLookupIn`/hidden-class lookup链。精确same-block unique-use `ByteBuffer.allocate(4).putInt(i).array()`会进一步融合为native frame helper，JNI创建结果`byte[]`，不建立native ByteBuffer/object model。
 
 边界：

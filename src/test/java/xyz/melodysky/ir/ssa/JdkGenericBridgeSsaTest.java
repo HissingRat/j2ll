@@ -25,7 +25,7 @@ import xyz.melodysky.toolchain.NativeExceptionFlowSupport;
 
 class JdkGenericBridgeSsaTest {
     @Test
-    void lowersExactV2BridgeSignaturesWithTypedOperandsAndPendingExceptionEvidence() {
+    void lowersExactBridgeSignaturesWithTypedOperandsAndPendingExceptionEvidence() {
         var parsedClass = new AsmClassParser()
                 .parse(new ClassFileEntry(
                         "pkg/V2JdkBridges.class",
@@ -53,7 +53,11 @@ class JdkGenericBridgeSsaTest {
                     .findFirst()
                     .orElseThrow();
             assertEquals(
-                    spec.invokeOpcode() == Opcodes.INVOKESTATIC ? IrOpcode.CALL_STATIC : IrOpcode.CALL_VIRTUAL,
+                    switch (spec.invokeOpcode()) {
+                        case Opcodes.INVOKESTATIC -> IrOpcode.CALL_STATIC;
+                        case Opcodes.INVOKESPECIAL -> IrOpcode.CALL_SPECIAL;
+                        default -> IrOpcode.CALL_VIRTUAL;
+                    },
                     call.opcode(),
                     spec.targetMethodKey());
 

@@ -130,6 +130,8 @@ selected 且有 Code 的 method 在 final implementation plan 中只有两种结
 - 是否需要 runtime helper？
 - 是否改变 `nativeLowered` / `skipped` 决策或 skipped reason？
 
+Named-charset overloads `String.<init>([BLjava/lang/String;)V`、`String.getBytes(Ljava/lang/String;)[B` 和 `UUID.toString()Ljava/lang/String;` 按exact descriptor进入普通tokenized constructor/virtual bridge。字符集别名、不可映射字符/非法输入替换、`UnsupportedEncodingException`、null receiver/argument和UUID格式全部交给原JDK调用；原call-site的pending-exception evidence与owned-reference release plan照常保留。`JdkGenericBridgeSsaTest` / `JdkGenericBridgeNativePlannerTest`覆盖typed ABI与final LLVM path；`NamedCharsetUuidNativeRuntimeE2eTest`使用真实host Zig、全开protection与`-Xcheck:jni`验证正常返回、typed catch、未匹配异常传播及4096次循环中的reference lifetime。
+
 ## 测试
 
 - opcode 和 method-level lowering。
