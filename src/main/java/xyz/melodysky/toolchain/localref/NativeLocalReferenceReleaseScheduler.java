@@ -107,7 +107,7 @@ final class NativeLocalReferenceReleaseScheduler {
                     .ifPresent(normalCandidates::add);
 
             IrValue aliasSource = ownershipClassifier
-                    .aliasSource(instruction)
+                    .transferredSource(instruction)
                     .orElse(null);
             if (aliasSource != null) {
                 normalCandidates.remove(aliasSource);
@@ -247,7 +247,7 @@ final class NativeLocalReferenceReleaseScheduler {
             }
 
             IrValue aliasSource =
-                    ownershipClassifier.aliasSource(instruction)
+                    ownershipClassifier.transferredSource(instruction)
                             .orElse(null);
             if (aliasSource != null) {
                 held.remove(aliasSource);

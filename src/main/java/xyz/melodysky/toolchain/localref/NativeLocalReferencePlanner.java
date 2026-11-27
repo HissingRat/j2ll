@@ -8,9 +8,6 @@ import xyz.melodysky.ir.model.IrMethod;
  * Orchestrates ownership classification, CFG liveness and release scheduling.
  */
 public final class NativeLocalReferencePlanner {
-    private final NativeLocalReferenceOwnershipClassifier ownershipClassifier =
-            new NativeLocalReferenceOwnershipClassifier();
-
     public NativeLocalReferencePlanningResult plan(IrMethod method) {
         Objects.requireNonNull(method, "method");
         if (method.blocks().isEmpty()) {
@@ -18,8 +15,9 @@ public final class NativeLocalReferencePlanner {
                     "local-reference planning requires a non-empty CFG");
         }
 
+        var ownershipClassifier = new NativeLocalReferenceOwnershipClassifier(method);
         NativeLocalReferenceOwnershipClassifier.Classification ownership =
-                ownershipClassifier.classify(method);
+                ownershipClassifier.classify();
         if (ownership.failureReason().isPresent()) {
             return NativeLocalReferencePlanningResult.failure(
                     ownership.failureReason().orElseThrow());
@@ -42,8 +40,7 @@ public final class NativeLocalReferencePlanner {
                                 cfg);
         Optional<String> failure =
                 new NativeLocalReferencePlanValidator().validate(
-                        method,
-                        plan);
+                        method, plan, ownershipClassifier);
         return failure
                 .map(NativeLocalReferencePlanningResult::failure)
                 .orElseGet(() ->

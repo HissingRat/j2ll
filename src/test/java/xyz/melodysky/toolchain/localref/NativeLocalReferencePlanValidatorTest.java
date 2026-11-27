@@ -1,7 +1,9 @@
 package xyz.melodysky.toolchain.localref;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -20,6 +22,29 @@ import xyz.melodysky.ir.model.IrValue;
 class NativeLocalReferencePlanValidatorTest {
     private final NativeLocalReferencePlanValidator validator =
             new NativeLocalReferencePlanValidator();
+
+    @Test
+    void discardedAliasCannotOwnOrServeAsAReleaseSinkForItsInput() {
+        IrValue input = ref("%input");
+        IrValue unused = ref("%unused");
+        IrMethod method = new IrMethod("sample/Refs", "run", "()V", IrType.VOID, List.of(), List.of(
+                new IrBlock("loop", List.of(
+                        IrInstruction.symbolicConstant(input, IrOpcode.CONST_STRING, "plain:v1:guard"),
+                        IrInstruction.call(Optional.of(unused), IrOpcode.CALL_RUNTIME_HELPER, List.of(input),
+                                "j2ll_rt_objects_require_non_null")), IrTerminator.gotoBlock("loop"))));
+        var plan = new NativeLocalReferencePlanner().plan(method).plan().orElseThrow();
+        assertEquals(List.of(input), plan.releasesAfter("loop", 1).normalPath());
+
+        var missingRelease = new NativeLocalReferencePlan(method.methodKey(), plan.ownershipByValue(),
+                Map.of(), Map.of(), Map.of());
+        assertTrue(validator.validate(method, missingRelease).orElseThrow().contains("no verified release"));
+
+        var incorrectOwnership = new HashMap<>(plan.ownershipByValue());
+        incorrectOwnership.put(unused.name(), NativeLocalReferenceOwnership.alias(input.name()));
+        var incorrectTransfer = new NativeLocalReferencePlan(method.methodKey(), incorrectOwnership,
+                plan.instructionReleases(), Map.of(), Map.of());
+        assertTrue(validator.validate(method, incorrectTransfer).orElseThrow().contains("must be borrowed"));
+    }
 
     @Test
     void rejectsReplacementCycleWhenPendingReferenceIsTransferredTwice() {

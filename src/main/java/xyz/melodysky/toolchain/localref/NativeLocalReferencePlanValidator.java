@@ -16,7 +16,6 @@ import xyz.melodysky.ir.model.IrMethod;
 import xyz.melodysky.ir.model.IrOpcode;
 import xyz.melodysky.ir.model.IrType;
 import xyz.melodysky.ir.model.IrValue;
-import xyz.melodysky.runtime.PureNativeJdkRuntimeHelpers;
 
 /**
  * Fail-closed validation for a planned JNI local-reference lifetime.
@@ -25,6 +24,13 @@ public final class NativeLocalReferencePlanValidator {
     public Optional<String> validate(
             IrMethod method,
             NativeLocalReferencePlan plan) {
+        return validate(method, plan, new NativeLocalReferenceOwnershipClassifier(method));
+    }
+
+    Optional<String> validate(
+            IrMethod method,
+            NativeLocalReferencePlan plan,
+            NativeLocalReferenceOwnershipClassifier classifier) {
         if (!method.methodKey().equals(plan.methodKey())) {
             return Optional.of(
                     "local-reference plan belongs to a different method");
@@ -34,17 +40,16 @@ public final class NativeLocalReferencePlanValidator {
         if (releaseFailure.isPresent()) {
             return releaseFailure;
         }
-        Optional<String> parallelTransferFailure =
-                validateNoParallelOwnedTransfers(method, plan);
-        if (parallelTransferFailure.isPresent()) {
-            return parallelTransferFailure;
+        Optional<String> transferFailure = validateTransfers(method, plan, classifier);
+        if (transferFailure.isPresent()) {
+            return transferFailure;
         }
 
         Set<String> cyclicBlocks = cyclicBlocks(method);
         if (cyclicBlocks.isEmpty()) {
             return Optional.empty();
         }
-        Map<String, Set<String>> transfers = transfers(method);
+        Map<String, Set<String>> transfers = transfers(method, classifier);
         LinkedHashSet<String> sinks =
                 new LinkedHashSet<>(releasedValues(plan));
         sinks.addAll(activationExitValues(method, transfers));
@@ -63,7 +68,8 @@ public final class NativeLocalReferencePlanValidator {
                                         != IrOpcode.CONST_NULL)
                         .filter(value ->
                                 instruction.opcode()
-                                        != IrOpcode.CHECKCAST);
+                                        != IrOpcode.CHECKCAST)
+                        .filter(value -> !classifier.isDiscardedAlias(instruction));
                 if (result.isPresent()
                         && !transferSafety.hasVerifiedSink(
                                 result.orElseThrow().name(),
@@ -99,9 +105,10 @@ public final class NativeLocalReferencePlanValidator {
         return Optional.empty();
     }
 
-    private Optional<String> validateNoParallelOwnedTransfers(
+    private Optional<String> validateTransfers(
             IrMethod method,
-            NativeLocalReferencePlan plan) {
+            NativeLocalReferencePlan plan,
+            NativeLocalReferenceOwnershipClassifier classifier) {
         Map<String, IrBlock> blocks = method.blocks().stream()
                 .collect(java.util.stream.Collectors.toMap(
                         IrBlock::name,
@@ -110,6 +117,14 @@ public final class NativeLocalReferencePlanValidator {
                 NativeLocalReferenceCfgFacts.analyze(method);
         for (IrBlock block : method.blocks()) {
             for (IrInstruction instruction : block.instructions()) {
+                if (classifier.isDiscardedAlias(instruction)) {
+                    IrValue result = instruction.result().orElseThrow();
+                    if (plan.ownershipOf(result)
+                            .filter(fact -> fact.kind() == NativeLocalReferenceOwnership.Kind.BORROWED)
+                            .isEmpty()) {
+                        return Optional.of("discarded reference alias must be borrowed: " + result.name());
+                    }
+                }
                 for (var site : instruction.exceptionSites()) {
                     for (var edge : IrExceptionHandlers.reachable(
                             site.handlers())) {
@@ -393,7 +408,8 @@ public final class NativeLocalReferencePlanValidator {
         return Set.copyOf(result);
     }
 
-    private Map<String, Set<String>> transfers(IrMethod method) {
+    private Map<String, Set<String>> transfers(
+            IrMethod method, NativeLocalReferenceOwnershipClassifier classifier) {
         LinkedHashMap<String, LinkedHashSet<String>> mutable =
                 new LinkedHashMap<>();
         Map<String, IrBlock> blocks = method.blocks().stream()
@@ -402,29 +418,8 @@ public final class NativeLocalReferencePlanValidator {
                         block -> block));
         for (IrBlock block : method.blocks()) {
             for (IrInstruction instruction : block.instructions()) {
-                if (instruction.opcode() == IrOpcode.CHECKCAST
-                        && instruction.result().isPresent()
-                        && !instruction.operands().isEmpty()) {
-                    addTransfer(
-                            mutable,
-                            instruction.operands().get(0),
-                            instruction.result().orElseThrow());
-                } else if (instruction.opcode()
-                                == IrOpcode.CALL_RUNTIME_HELPER
-                        && instruction.result().isPresent()
-                        && !instruction.operands().isEmpty()
-                        && (baseSymbol(instruction.symbol().orElse(""))
-                                        .equals(
-                                                "j2ll_rt_objects_require_non_null")
-                                || PureNativeJdkRuntimeHelpers
-                                        .returnsOperandZeroAlias(
-                                                instruction.symbol()
-                                                        .orElse("")))) {
-                    addTransfer(
-                            mutable,
-                            instruction.operands().get(0),
-                            instruction.result().orElseThrow());
-                }
+                classifier.transferredSource(instruction).ifPresent(source ->
+                        addTransfer(mutable, source, instruction.result().orElseThrow()));
                 instruction.exceptionSites().stream()
                         .flatMap(site -> IrExceptionHandlers
                                 .reachable(site.handlers()).stream())
@@ -502,11 +497,6 @@ public final class NativeLocalReferencePlanValidator {
                         source.name(),
                         ignored -> new LinkedHashSet<>())
                 .add(target.name());
-    }
-
-    private String baseSymbol(String symbol) {
-        int separator = symbol.indexOf('|');
-        return separator < 0 ? symbol : symbol.substring(0, separator);
     }
 
     private Set<String> cyclicBlocks(IrMethod method) {

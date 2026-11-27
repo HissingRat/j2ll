@@ -206,6 +206,60 @@ class NativeLocalReferencePlannerTest {
     }
 
     @Test
+    void discardedNullCheckKeepsSourceUntilItsLastUseOrException() {
+        IrValue source = ref("%source");
+        IrValue unused = ref("%unused");
+        IrValue first = ref("%firstException");
+        IrValue second = ref("%secondException");
+        IrValue caught = ref("%caught");
+        IrInstruction check = IrInstruction.call(Optional.of(unused), IrOpcode.CALL_RUNTIME_HELPER,
+                        List.of(source), "j2ll_rt_objects_require_non_null")
+                .withExceptionSite(new IrExceptionSite(IrExceptionSiteKind.JVM_PENDING_EXCEPTION,
+                        List.of(new IrExceptionEdge("catch", "<any>", List.of(first))), Optional.of(first)));
+        IrInstruction use = IrInstruction.call(Optional.empty(), IrOpcode.CALL_VIRTUAL,
+                        List.of(source), "sample/Node#touch!()V")
+                .withExceptionSite(new IrExceptionSite(IrExceptionSiteKind.JVM_PENDING_EXCEPTION,
+                        List.of(new IrExceptionEdge("catch", "<any>", List.of(second))), Optional.of(second)));
+        IrMethod method = method(List.of(), List.of(
+                new IrBlock("loop", List.of(
+                        IrInstruction.symbolicConstant(source, IrOpcode.CONST_STRING, "plain:v1:guard"),
+                        check, use), IrTerminator.gotoBlock("loop")),
+                new IrBlock("catch", List.of(caught), List.of("<any>"), List.of(), IrTerminator.throwValue(caught))));
+
+        NativeLocalReferencePlan plan = planner.plan(method).plan().orElseThrow();
+
+        assertEquals(NativeLocalReferenceOwnership.borrowed(), plan.ownershipOf(unused).orElseThrow());
+        assertFalse(plan.releasesAfter("loop", 1).normalPath().contains(source));
+        assertEquals(List.of(source), plan.releasesAfter("loop", 1).exceptionalPath());
+        assertTrue(plan.releasesAfter("loop", 2).normalPath().contains(source));
+        assertEquals(List.of(source), plan.releasesAfter("loop", 2).exceptionalPath());
+    }
+
+    @Test
+    void aliasPassedOnlyToAnExceptionHandlerStillConflictsWithLiveSource() {
+        IrValue source = ref("%source");
+        IrValue alias = ref("%alias");
+        IrValue pending = ref("%pending");
+        IrValue caught = ref("%caught");
+        IrValue carried = ref("%carried");
+        IrInstruction check = IrInstruction.call(Optional.of(alias), IrOpcode.CALL_RUNTIME_HELPER,
+                List.of(source), "j2ll_rt_objects_require_non_null");
+        IrInstruction use = IrInstruction.call(Optional.empty(), IrOpcode.CALL_VIRTUAL,
+                        List.of(source), "sample/Node#touch!()V")
+                .withExceptionSite(new IrExceptionSite(IrExceptionSiteKind.JVM_PENDING_EXCEPTION,
+                        List.of(new IrExceptionEdge("catch", "<any>", List.of(pending, alias))), Optional.of(pending)));
+        IrMethod method = method(List.of(), List.of(
+                new IrBlock("loop", List.of(
+                        IrInstruction.symbolicConstant(source, IrOpcode.CONST_STRING, "plain:v1:guard"),
+                        check, use), IrTerminator.gotoBlock("loop")),
+                new IrBlock("catch", List.of(caught, carried), List.of("<any>"), List.of(),
+                        IrTerminator.throwValue(caught))));
+
+        assertTrue(planner.plan(method).failureReason().orElseThrow()
+                .contains("owned reference alias remains live after ownership transfer"));
+    }
+
+    @Test
     void transfersAnOwnedCheckcastOnNormalPathButReleasesItOnCatchPath() {
         IrValue source = ref("%source");
         IrValue cast = ref("%cast");
@@ -232,7 +286,9 @@ class NativeLocalReferencePlannerTest {
                                                 source,
                                                 IrOpcode.CONST_STRING,
                                                 "plain:v1:cast"),
-                                        checkcast),
+                                        checkcast,
+                                        IrInstruction.call(Optional.empty(), IrOpcode.CALL_VIRTUAL,
+                                                List.of(cast), "sample/Node#touch!()V")),
                                 IrTerminator.gotoBlock("loop")),
                         new IrBlock(
                                 "catch",
@@ -253,7 +309,7 @@ class NativeLocalReferencePlannerTest {
                 1).exceptionalPath().contains(source));
         assertTrue(plan.releasesAfter(
                 "loop",
-                1).normalPath().contains(cast));
+                2).normalPath().contains(cast));
     }
 
     @Test

@@ -3,7 +3,6 @@ package xyz.melodysky.toolchain.localref;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -23,11 +22,19 @@ import xyz.melodysky.runtime.PureNativeJdkRuntimeHelpers;
  * Classifies reference SSA values as owned, borrowed, dynamic or alias.
  */
 final class NativeLocalReferenceOwnershipClassifier {
-    Classification classify(IrMethod method) {
+    private final IrMethod method;
+    private final Set<IrValue> referenceUses;
+
+    NativeLocalReferenceOwnershipClassifier(IrMethod method) {
+        this.method = method;
+        this.referenceUses = allReferenceUses(method);
+    }
+
+    Classification classify() {
         LinkedHashMap<String, NativeLocalReferenceOwnership> ownership =
                 ownership(method);
         Optional<String> definitionFailure =
-                validateReferenceDefinitions(method, ownership);
+                validateReferenceDefinitions(ownership);
         if (definitionFailure.isPresent()) {
             return new Classification(
                     ownership,
@@ -47,7 +54,17 @@ final class NativeLocalReferenceOwnershipClassifier {
                 new LinkedHashSet<>());
     }
 
-    Optional<IrValue> aliasSource(IrInstruction instruction) {
+    boolean isDiscardedAlias(IrInstruction instruction) {
+        return aliasSource(instruction).isPresent()
+                && !referenceUses.contains(instruction.result().orElseThrow());
+    }
+
+    Optional<IrValue> transferredSource(IrInstruction instruction) {
+        return instruction.result().filter(referenceUses::contains)
+                .flatMap(result -> aliasSource(instruction));
+    }
+
+    private Optional<IrValue> aliasSource(IrInstruction instruction) {
         if (instruction.result()
                         .filter(value ->
                                 value.type() == IrType.REFERENCE)
@@ -105,7 +122,9 @@ final class NativeLocalReferenceOwnershipClassifier {
 
     private NativeLocalReferenceOwnership ownershipOf(
             IrInstruction instruction) {
-        if (instruction.opcode() == IrOpcode.CONST_NULL) {
+        // An unused alias holds no independent JNI handle. The input remains
+        // responsible for its normal and exceptional last-use releases.
+        if (instruction.opcode() == IrOpcode.CONST_NULL || isDiscardedAlias(instruction)) {
             return NativeLocalReferenceOwnership.borrowed();
         }
         return aliasSource(instruction)
@@ -116,9 +135,8 @@ final class NativeLocalReferenceOwnershipClassifier {
     }
 
     private Optional<String> validateReferenceDefinitions(
-            IrMethod method,
             Map<String, NativeLocalReferenceOwnership> ownership) {
-        for (IrValue value : allReferenceUses(method)) {
+        for (IrValue value : referenceUses) {
             if (!ownership.containsKey(value.name())) {
                 return Optional.of(
                         "reference value has no ownership origin: "
@@ -152,7 +170,7 @@ final class NativeLocalReferenceOwnershipClassifier {
                     instructionIndex++) {
                 IrInstruction instruction =
                         block.instructions().get(instructionIndex);
-                Optional<IrValue> alias = aliasSource(instruction);
+                Optional<IrValue> alias = transferredSource(instruction);
                 if (alias.isEmpty()
                         || !shouldEmitRelease(
                                 alias.orElseThrow(),
@@ -367,8 +385,8 @@ final class NativeLocalReferenceOwnershipClassifier {
         return result;
     }
 
-    private List<IrValue> allReferenceUses(IrMethod method) {
-        ArrayList<IrValue> result = new ArrayList<>();
+    private static Set<IrValue> allReferenceUses(IrMethod method) {
+        LinkedHashSet<IrValue> result = new LinkedHashSet<>();
         for (IrBlock block : method.blocks()) {
             for (IrInstruction instruction : block.instructions()) {
                 NativeLocalReferenceCfgFacts.referenceOperands(
@@ -390,7 +408,7 @@ final class NativeLocalReferenceOwnershipClassifier {
                     .filter(value -> value.type() == IrType.REFERENCE)
                     .forEach(result::add);
         }
-        return List.copyOf(result);
+        return Collections.unmodifiableSet(result);
     }
 
     private boolean ownershipMayBeOwned(

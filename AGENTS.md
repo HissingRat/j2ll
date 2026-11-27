@@ -138,6 +138,7 @@ planner与LLVM backend只消费`CALL_DIRECT`事实，不得重新按target数量
 - `URI.create(String)`、`Thread.currentThread()` 走 static JVM bridge，`Socket.close()`、`Timer.cancel()`、`Thread.interrupt()` 走 virtual JVM bridge。丢弃 URI 结果仍须传播解析异常；lambda 中的当前线程在执行 lambda 时由 JVM 取得。
 - Exact `ByteBuffer.allocate(4).putInt(i).array()`且allocate/putInt中间值same-block、unique-use、不逃逸时，在普通optimization后、protection前改写为三个JNI-native frame helper。它必须保持原三个call-site exception boundary和求值顺序，通过`NewByteArray`创建真实JVM `byte[]`，只用4-byte native stack scratch写big-endian内容；其他capacity、escaping/aliased、跨block或indirected shape保持普通JVM dispatch。
 - JNI helper返回的owned local ref必须有可证明的activation/last-use lifetime。backend消费per-method ownership/release plan；site-sensitive liveness必须区分normal live-out与instruction exceptional needs，并在普通边、parallel edge adapter、loop/backedge、typed/catch-all handler与显式`athrow`路径发出`DeleteLocalRef`。重复ownership transfer、handler live-set不一致或其他无法证明有界释放的shape将整方法`skipped`并记录`UNBOUNDED_JNI_LOCAL_REFERENCE_LIFETIME`。registered native callee只要返回reference或内部产生owned/pending-exception reference，就必须走JVM/JNI bridge获得嵌套local frame；只允许不产生这类reference的callee直接LLVM调用，compiler-internal callee无法安全桥接时fail closed。JNI bridge的`jvalue[]` scratch按function最大arity只在activation prologue分配一次，loop/backedge只复用；不能依赖helper/internal callee返回、递归展开或循环迭代自动释放local ref。
+- 对返回原 JNI handle 的已知操作（包括 `Objects.requireNonNull`），仅在结果有 SSA use 时向别名转移所有权。结果在指令、terminator 及可达异常边上均未使用时，按 borrowed 处理，由输入在正常或异常路径的最后一次使用负责释放。调用及其异常边必须保留。
 - Unsafe offset是 metadata token，不是 native object memory offset；不绕开 JVM读取 object layout。
 
 ## Protection

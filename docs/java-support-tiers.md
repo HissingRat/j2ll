@@ -84,6 +84,7 @@ Bridge、synthetic、enum-generated 和 record-generated methods默认按普通�
 - JVM-hosted Thread互操作，不实现 native scheduler。
 - volatile、final publication、monitor happens-before的保守 marker/helper。
 - JNI local/global reference lifetime。
+- 支持同步块内的绑定方法引用，例如 `builder.start(receiver::closeForShutdown)`。javac 对 receiver 的空值检查仍在创建方法引用前执行。即使它的返回值被丢弃，输入 JNI handle 也能用于后续的 lambda 捕获，并按正常或异常路径释放。
 - Ownership-aware local-reference release使用site-sensitive liveness区分normal live-out与instruction exceptional needs，覆盖可证明的普通路径、parallel edge adapter、loop/backedge重定义、typed/catch-all handler transfer/exit与显式`athrow`，并在last use或唯一ownership transfer边界承担`DeleteLocalRef`责任。重复transfer、handler live-set不一致或其他无法证明有界释放的shape以`UNBOUNDED_JNI_LOCAL_REFERENCE_LIFETIME`整方法跳过。返回reference或内部产生owned/pending-exception reference的registered native callee通过JVM/JNI bridge获得嵌套local frame；direct LLVM call只保留给不产生这些reference的callee，无法桥接的compiler-internal shape fail closed。
 - 激进优化未来需要的 guard/slow-path；slow path必须是显式 JVM/JNI helper语义，不能重放 selected caller bytecode。
 
