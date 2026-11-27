@@ -13,6 +13,16 @@ public final class JdkGenericBridgeFixture {
 
     public static List<CallSpec> calls() {
         return List.of(
+                call("closeSocket", "(Ljava/net/Socket;)V",
+                        "java/net/Socket", "close", "()V", Opcodes.INVOKEVIRTUAL),
+                call("createUri", "(Ljava/lang/String;)Ljava/net/URI;",
+                        "java/net/URI", "create", "(Ljava/lang/String;)Ljava/net/URI;", Opcodes.INVOKESTATIC),
+                call("cancelTimer", "(Ljava/util/Timer;)V",
+                        "java/util/Timer", "cancel", "()V", Opcodes.INVOKEVIRTUAL),
+                call("currentThread", "()Ljava/lang/Thread;",
+                        "java/lang/Thread", "currentThread", "()Ljava/lang/Thread;", Opcodes.INVOKESTATIC),
+                call("interruptThread", "(Ljava/lang/Thread;)V",
+                        "java/lang/Thread", "interrupt", "()V", Opcodes.INVOKEVIRTUAL),
                 call(
                         "decodeNamedCharset",
                         "([BLjava/lang/String;)Ljava/lang/String;",
