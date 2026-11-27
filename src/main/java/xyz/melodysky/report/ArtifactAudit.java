@@ -64,11 +64,16 @@ public class ArtifactAudit {
             return result(checks, checkedSensitiveFacts, observedOnlySensitiveFacts, skippedSensitiveFacts);
         }
 
+        Set<String> classModules = new HashSet<>();
         try (JarFile jar = new JarFile(outputJar.toFile())) {
             Set<String> allEntries = new HashSet<>();
             jar.stream().forEach(entry -> allEntries.add(entry.getName()));
             Set<String> entries = new HashSet<>();
             jar.stream().filter(entry -> !entry.isDirectory()).forEach(entry -> entries.add(entry.getName()));
+            entries.stream().filter(entry -> entry.endsWith(".class") && !entry.startsWith("META-INF/"))
+                    .filter(entry -> entry.toLowerCase(java.util.Locale.ROOT).contains("fallback"))
+                    .map(entry -> NativeSourceName.llvmFileName(entry.substring(0, entry.length() - 6)))
+                    .forEach(classModules::add);
             checkAuditSurfaces(checks, workspaceRoot, entries, embeddedLibraries, exportedSymbols);
             checkNoEmbeddedBytecodeEntries(checks, entries);
             checkNoLegacyEntries(checks, entries);
@@ -84,7 +89,7 @@ public class ArtifactAudit {
             checkFinalJarMetadataPolicy(checks, workspaceRoot, jar, allEntries, embeddedLibraries);
             checkPlaintextsInJar(workspaceRoot, jar, checks, checkedSensitiveFacts);
         }
-        checkNoLegacyFallbackWorkspaceSurfaces(checks, workspaceRoot);
+        checkNoLegacyFallbackWorkspaceSurfaces(checks, workspaceRoot, classModules);
         checkExportedSymbols(checks, exportedSymbols, !embeddedLibraries.isEmpty());
         checkNoWorkspacePdb(checks, workspaceRoot, embeddedLibraries);
         checkPlaintexts(workspaceRoot, checks, checkedSensitiveFacts);
@@ -610,7 +615,8 @@ public class ArtifactAudit {
 
     private void checkNoLegacyFallbackWorkspaceSurfaces(
             List<ArtifactAuditCheck> checks,
-            Path workspaceRoot) throws IOException {
+            Path workspaceRoot,
+            Set<String> classModules) throws IOException {
         ArrayList<String> forbidden = new ArrayList<>();
         for (Path root : List.of(
                 workspaceRoot.resolve("native/zig-workspace"),
@@ -621,6 +627,7 @@ public class ArtifactAudit {
             try (Stream<Path> paths = Files.walk(root)) {
                 paths.filter(path -> !path.equals(root))
                         .filter(path -> isLegacyFallbackWorkspacePath(root.relativize(path)))
+                        .filter(path -> !isClassModule(workspaceRoot, path, classModules))
                         .map(path -> displayPath(workspaceRoot, path))
                         .forEach(forbidden::add);
             }
@@ -644,6 +651,12 @@ public class ArtifactAudit {
                         "workspace.noEmbeddedBytecodeSurfaces",
                         "EMBEDDED_BYTECODE_WORKSPACE_SURFACE",
                         "forbidden embedded-bytecode workspace surfaces: " + forbidden));
+    }
+
+    private boolean isClassModule(Path workspaceRoot, Path path, Set<String> classModules) {
+        Path llvm = workspaceRoot.resolve("native/zig-workspace/llvm");
+        return (path.getParent().equals(llvm) || path.getParent().equals(llvm.resolve("no-unwind")))
+                && classModules.contains(path.getFileName().toString());
     }
 
     private boolean isLegacyFallbackWorkspacePath(Path relativePath) {

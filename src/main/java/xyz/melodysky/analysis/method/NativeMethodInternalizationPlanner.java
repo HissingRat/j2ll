@@ -212,6 +212,10 @@ public final class NativeMethodInternalizationPlanner {
             reasons.add(NativeMethodInternalizationReason
                     .METHOD_INTERNALIZATION_MULTI_RELEASE_OWNER);
         }
+        if (implementation.staticCallKeys().contains(
+                "java/lang/invoke/MethodHandles#lookup!()Ljava/lang/invoke/MethodHandles$Lookup;")) {
+            reasons.add(NativeMethodInternalizationReason.METHOD_INTERNALIZATION_CALLER_SENSITIVE_LOOKUP);
+        }
         if (uses.methodHandleReferences().contains(id)) {
             reasons.add(NativeMethodInternalizationReason
                     .METHOD_INTERNALIZATION_METHOD_HANDLE_REFERENCE);

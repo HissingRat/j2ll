@@ -33,7 +33,7 @@ class CorpusRunnerTest implements Opcodes {
         assertTrue(result.pipelineResult().successful(), result.pipelineResult().diagnostics().toString());
         assertTrue(result.normalizedOutputMatches(), result.outputRun().stderr());
         assertEquals("7\n", result.outputRun().stdout());
-        assertReportSet(result);
+        CorpusReportAssertions.assertRequiredSuccessReports(result);
         assertTrue(Files.readString(result.reportPaths().reports().get("release-readiness.json"))
                 .contains("\"status\": \"passed\""));
         assertTrue(Files.readString(result.reportPaths().reports().get("lowering-report.json"))
@@ -49,14 +49,15 @@ class CorpusRunnerTest implements Opcodes {
         entries.put("pkg/MixedCorpusMain.class", mixedMainClass());
 
         CorpusRunResult result = new CorpusRunner().run(new CorpusCase(
-                "mixed-release-corpus",
+                "mixed-release-corpus", "mixed-helper-skipped", List.of(),
+                Map.of("JVM_HELPER_UNSUPPORTED", "expected"),
                 "pkg.MixedCorpusMain",
                 entries,
                 List.of(
                         "pkg/CorpusMath#add!(II)I",
                         "pkg/StringBuilderOps#build!(Ljava/lang/String;I)Ljava/lang/String;",
                         "pkg/JdkFallback#substring!(Ljava/lang/String;)Ljava/lang/String;"),
-                true), temp);
+                true, "fail", null, Map.of(), true), temp);
 
         assertTrue(result.pipelineResult().successful(), result.pipelineResult().diagnostics().toString());
         assertTrue(result.normalizedOutputMatches(), result.outputRun().stderr());
@@ -65,7 +66,7 @@ class CorpusRunnerTest implements Opcodes {
                 v3
                 bc
                 """, result.outputRun().stdout());
-        assertReportSet(result);
+        CorpusReportAssertions.assertRequiredSuccessReports(result);
         String loweringReport = Files.readString(result.reportPaths().reports().get("lowering-report.json"));
         String packagingReport = Files.readString(result.reportPaths().reports().get("packaging-report.json"));
         String protectionReport = Files.readString(result.reportPaths().reports().get("protection-report.json"));
@@ -80,25 +81,6 @@ class CorpusRunnerTest implements Opcodes {
         assertTrue(protectionReport.matches(
                 "(?s).*\\\"seedHash\\\": \\\"[0-9a-f]{64}\\\".*"));
         assertTrue(!protectionReport.contains("corpus-seed"), protectionReport);
-    }
-
-    private void assertReportSet(CorpusRunResult result) {
-        assertEquals(List.of(
-                "artifact-audit.json",
-                "diagnostics.json",
-                "index.json",
-                "known-blockers.json",
-                "lowering-report.json",
-                "opcode-support-matrix.json",
-                "packaging-report.json",
-                "protection-report.json",
-                "release-readiness.json",
-                "skipped-method-report.json",
-                "summary.json",
-                "summary.md",
-                "support-matrix.json",
-                "symbol-audit.json"), result.reportPaths().reports().keySet().stream().toList());
-        result.reportPaths().reports().forEach((name, path) -> assertTrue(Files.isRegularFile(path), name));
     }
 
     private byte[] minimalMainClass() {

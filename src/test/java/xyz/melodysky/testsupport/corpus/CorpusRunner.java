@@ -16,39 +16,24 @@ import java.util.Map;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.jar.JarOutputStream;
+import xyz.melodysky.analysis.world.WholeProgramAnalysisPolicy;
+import xyz.melodysky.cli.J2llCli;
 import xyz.melodysky.config.ConfigLoader;
 import xyz.melodysky.config.ResolvedConfig;
-import xyz.melodysky.cli.J2llCli;
 import xyz.melodysky.diagnostic.Diagnostic;
 import xyz.melodysky.diagnostic.DiagnosticStage;
+import xyz.melodysky.packaging.NativeRegistrationPlan;
 import xyz.melodysky.pipeline.MainlinePipeline;
 import xyz.melodysky.pipeline.MainlinePipelineResult;
-import xyz.melodysky.packaging.NativeRegistrationPlan;
+import xyz.melodysky.progress.BuildProgressListener;
 import xyz.melodysky.testsupport.FakeManagedZig;
 import xyz.melodysky.testsupport.JvmRunner;
-import xyz.melodysky.toolchain.NativeBuildPlan;
 import xyz.melodysky.toolchain.HostPlatform;
+import xyz.melodysky.toolchain.NativeBuildPlan;
 import xyz.melodysky.toolchain.TargetTriple;
 import xyz.melodysky.toolchain.ToolchainDiagnostics;
 
 public final class CorpusRunner {
-    private static final List<String> REPORTS = List.of(
-            "diagnostics.json",
-            "artifact-audit.json",
-            "failure-report.json",
-            "index.json",
-            "known-blockers.json",
-            "lowering-report.json",
-            "opcode-support-matrix.json",
-            "packaging-report.json",
-            "protection-report.json",
-            "release-readiness.json",
-            "skipped-method-report.json",
-            "summary.json",
-            "summary.md",
-            "support-matrix.json",
-            "symbol-audit.json");
-
     public CorpusRunResult run(CorpusCase corpusCase, Path root) throws Exception {
         Path inputJar = root.resolve("input").resolve(corpusCase.name() + ".jar");
         if (!corpusCase.jarEntries().isEmpty()) {
@@ -68,7 +53,11 @@ public final class CorpusRunner {
                                 "release corpus config failed to load: " + configResult.diagnostics()));
                 pipelineResult = "TOOLCHAIN".equals(corpusCase.expectedFailureStage())
                         ? runCliToolchainFailureCase(inputJar, corpusCase, workspace)
-                        : new MainlinePipeline(corpusCase.environment()::get).run(config, workspace);
+                        : new MainlinePipeline(corpusCase.environment()::get).run(
+                                config, workspace, BuildProgressListener.none(),
+                                WholeProgramAnalysisPolicy.strict(), skipped -> skipped.stream().allMatch(method ->
+                                        corpusCase.expectedSupportStatuses().containsKey(method.reasonCode())
+                                                || corpusCase.expectedSupportStatuses().containsKey("skipped")));
                 if (!configResult.diagnostics().isEmpty()) {
                     ArrayList<xyz.melodysky.diagnostic.Diagnostic> diagnostics = new ArrayList<>();
                     diagnostics.addAll(configResult.diagnostics());
@@ -293,16 +282,12 @@ public final class CorpusRunner {
                 host == TargetTriple.MACOS_ARM64);
     }
 
-    private Map<String, Path> reportPaths(Path workspace) {
-        LinkedHashMap<String, Path> paths = new LinkedHashMap<>();
-        REPORTS.stream()
-                .sorted()
-                .forEach(report -> {
-                    Path path = workspace.resolve("reports").resolve(report);
-                    if (Files.isRegularFile(path)) {
-                        paths.put(report, path);
-                    }
-                });
+    private Map<String, Path> reportPaths(Path workspace) throws IOException {
+        Map<String, Path> paths = new LinkedHashMap<>();
+        try (var reports = Files.list(workspace.resolve("reports"))) {
+            reports.filter(Files::isRegularFile).sorted()
+                    .forEach(path -> paths.put(path.getFileName().toString(), path));
+        }
         return paths;
     }
 

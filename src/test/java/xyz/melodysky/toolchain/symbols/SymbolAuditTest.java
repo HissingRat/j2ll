@@ -10,12 +10,15 @@ import xyz.melodysky.toolchain.TargetTriple;
 
 class SymbolAuditTest {
     @Test
-    void macosAllowlistIncludesOnlyRequiredPlatformRuntimeExportsBeyondBootstrap() {
+    void macosAllowsLinkerSymbolsAndRequiresTheBootstrap() {
         ExportList allowlist = new SymbolVisibilityPlanner().loaderExports(TargetTriple.MACOS_ARM64);
 
         assertEquals(
                 List.of("JNI_OnLoad", "__dso_handle", "_mh_dylib_header"),
                 allowlist.symbols().stream().map(ExportedSymbol::name).toList());
+        assertTrue(new SymbolAudit().audit(allowlist, List.of("JNI_OnLoad")).passed());
+        assertEquals(List.of("JNI_OnLoad"), new SymbolAudit()
+                .audit(allowlist, List.of("__dso_handle")).missingExports());
         assertTrue(new SymbolAudit().audit(
                 allowlist,
                 List.of("JNI_OnLoad", "__dso_handle", "_mh_dylib_header")).passed());

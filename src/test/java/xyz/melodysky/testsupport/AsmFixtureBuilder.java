@@ -15,6 +15,26 @@ public final class AsmFixtureBuilder implements Opcodes {
     private AsmFixtureBuilder() {
     }
 
+    public static byte[] leakyBoxClass() {
+        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
+        writer.visit(V17, ACC_PUBLIC | ACC_SUPER, "pkg/LeakyBox", null, "java/lang/Object", null);
+        writer.visitField(ACC_PRIVATE, "value", "Ljava/lang/String;", null, null).visitEnd();
+        MethodVisitor constructor = writer.visitMethod(ACC_PUBLIC, "<init>", "()V", null, null);
+        constructor.visitCode();
+        constructor.visitVarInsn(ALOAD, 0);
+        constructor.visitMethodInsn(INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false);
+        constructor.visitVarInsn(ALOAD, 0);
+        constructor.visitLdcInsn("audit-test-literal");
+        constructor.visitFieldInsn(PUTFIELD, "pkg/LeakyBox", "value", "Ljava/lang/String;");
+        constructor.visitInsn(RETURN);
+        constructor.visitMaxs(0, 0);
+        constructor.visitEnd();
+        writer.visitField(ACC_PRIVATE | ACC_STATIC | ACC_FINAL, "copy", "Ljava/lang/String;", null,
+                "audit-test-literal").visitEnd();
+        writer.visitEnd();
+        return writer.toByteArray();
+    }
+
     public static byte[] minimalClass(String internalName) {
         ClassWriter writer = new ClassWriter(0);
         writer.visit(V17, ACC_PUBLIC | ACC_SUPER, internalName, null, "java/lang/Object", null);
@@ -2215,6 +2235,18 @@ public final class AsmFixtureBuilder implements Opcodes {
         dynamic.visitMaxs(0, 0);
         dynamic.visitEnd();
 
+        // A caller-defined descriptor requires defining-loader and access evidence.
+        MethodVisitor custom = writer.visitMethod(ACC_PUBLIC | ACC_STATIC, "custom",
+                "(Ljava/lang/invoke/MethodHandle;L" + internalName + ";)I", null, null);
+        custom.visitCode();
+        custom.visitVarInsn(ALOAD, 0);
+        custom.visitVarInsn(ALOAD, 1);
+        custom.visitMethodInsn(INVOKEVIRTUAL, "java/lang/invoke/MethodHandle", "invokeExact",
+                "(L" + internalName + ";)I", false);
+        custom.visitInsn(IRETURN);
+        custom.visitMaxs(0, 0);
+        custom.visitEnd();
+
         writer.visitEnd();
         return writer.toByteArray();
     }
@@ -2548,6 +2580,17 @@ public final class AsmFixtureBuilder implements Opcodes {
         compareAndSet.visitInsn(IRETURN);
         compareAndSet.visitMaxs(0, 0);
         compareAndSet.visitEnd();
+
+        MethodVisitor add = writer.visitMethod(ACC_PUBLIC | ACC_STATIC, "getAndAdd",
+                "(Ljava/lang/invoke/VarHandle;Ljava/lang/Object;I)I", null, null);
+        add.visitCode();
+        add.visitVarInsn(ALOAD, 0);
+        add.visitVarInsn(ALOAD, 1);
+        add.visitVarInsn(ILOAD, 2);
+        add.visitMethodInsn(INVOKEVIRTUAL, "java/lang/invoke/VarHandle", "getAndAdd", "(Ljava/lang/Object;I)I", false);
+        add.visitInsn(IRETURN);
+        add.visitMaxs(0, 0);
+        add.visitEnd();
 
         writer.visitEnd();
         return writer.toByteArray();

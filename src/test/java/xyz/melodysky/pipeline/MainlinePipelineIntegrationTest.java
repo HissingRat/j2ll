@@ -87,7 +87,7 @@ class MainlinePipelineIntegrationTest implements Opcodes {
         assertTrue(result.diagnostics().stream()
                 .anyMatch(diagnostic -> diagnostic.code()
                         .equals(PackagingDiagnostics.GENERATED_RUNTIME_LOADER_ENTRY_COLLISION)));
-        assertFalse(Files.exists(workspace.resolve("native")));
+        assertFalse(Files.exists(workspace.resolve("native/zig-workspace")));
         assertFalse(Files.exists(result.outputJar()));
     }
 
@@ -844,10 +844,7 @@ class MainlinePipelineIntegrationTest implements Opcodes {
                 "UNSUPPORTED_MONITOR_FINALLY_INTERACTION",
                 "REFLECTION_DYNAMIC_UNSUPPORTED",
                 "UNSAFE_RAW_MEMORY_UNSUPPORTED",
-                "METHOD_HANDLE_PERMUTE_UNSUPPORTED",
-                "METHOD_HANDLE_FILTER_UNSUPPORTED",
-                "METHOD_HANDLE_FOLD_UNSUPPORTED",
-                "METHOD_HANDLE_COLLECTOR_UNSUPPORTED",
+                "METHOD_HANDLE_CHAIN_UNSUPPORTED",
                 "ALT_METAFACTORY_UNSUPPORTED",
                 "ZIG_TARGET_UNBUILDABLE")) {
             assertTrue(docs.contains(reasonCode), reasonCode + " must be documented");

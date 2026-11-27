@@ -80,7 +80,7 @@ class ZigNativeLibraryBuilderHostIntegrationTest {
         String source = Files.readString(artifact.sourcePath());
         String llvm = Files.readString(artifact.sourcePath().getParent().getParent()
                 .resolve("llvm")
-                .resolve("pkg_Adder.ll"));
+                .resolve(NativeSourceName.llvmFileName("pkg/Adder")));
         assertTrue(Files.exists(temp.resolve("native/zig-workspace/build.zig")));
         assertTrue(Files.exists(temp.resolve("native/zig-workspace/j2ll-build-manifest.json")));
         assertFalse(Files.exists(temp.resolve("native/zig-workspace/fallback")));

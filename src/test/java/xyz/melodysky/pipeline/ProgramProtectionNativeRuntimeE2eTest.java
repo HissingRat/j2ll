@@ -1,5 +1,6 @@
 package xyz.melodysky.pipeline;
 
+import static xyz.melodysky.testsupport.NativeArtifactAssertions.assertLoaderExports;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -27,7 +28,6 @@ import xyz.melodysky.toolchain.HostPlatform;
 import xyz.melodysky.toolchain.J2llHomeResolver;
 import xyz.melodysky.toolchain.TargetTriple;
 import xyz.melodysky.toolchain.symbols.NativeSymbolInspector;
-import xyz.melodysky.toolchain.symbols.SymbolVisibilityPlanner;
 
 class ProgramProtectionNativeRuntimeE2eTest {
     private static final List<String> PROGRAM_PASS_ROWS = List.of(
@@ -99,11 +99,7 @@ class ProgramProtectionNativeRuntimeE2eTest {
 
         TargetTriple host = HostPlatform.detect().orElseThrow().target();
         Path nativeLibrary = workspace.resolve("native").resolve(host.libraryFileName());
-        assertEquals(
-                new SymbolVisibilityPlanner().loaderExports(host).symbols().stream()
-                        .map(symbol -> symbol.name())
-                        .toList(),
-                new NativeSymbolInspector().exportedSymbols(host, nativeLibrary));
+        assertLoaderExports(host, new NativeSymbolInspector().exportedSymbols(host, nativeLibrary));
         String binaryText = new String(Files.readAllBytes(nativeLibrary), StandardCharsets.ISO_8859_1);
         assertFalse(binaryText.contains("pkg/PassOps"));
         assertFalse(binaryText.contains("inlineTarget"));

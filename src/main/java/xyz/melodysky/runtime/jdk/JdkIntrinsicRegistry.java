@@ -128,6 +128,8 @@ public final class JdkIntrinsicRegistry {
                 JdkIntrinsic.unsupported("java/util/Optional", "get", "()Ljava/lang/Object;", "JDK_OPTIONAL_HELPER_UNSUPPORTED: Optional.get uses JVM Optional semantics"),
                 JdkIntrinsic.unsupported("java/util/Optional", "orElse", "(Ljava/lang/Object;)Ljava/lang/Object;", "JDK_OPTIONAL_HELPER_UNSUPPORTED: Optional.orElse uses JVM Optional semantics"),
                 JdkIntrinsic.unsupported("java/lang/String", "format", "(Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/String;", "JDK_FORMAT_HELPER_UNSUPPORTED: String.format uses JVM formatter semantics"),
+                JdkIntrinsic.bridge("java/lang/RuntimeException", "<init>", "()V", "JVM constructs RuntimeException"),
+                JdkIntrinsic.bridge("java/lang/IllegalArgumentException", "<init>", "()V", "JVM constructs IllegalArgumentException"),
                 JdkIntrinsic.bridge("java/lang/RuntimeException", "<init>", "(Ljava/lang/String;)V", "JDK_BRIDGE: RuntimeException(String) keeps JVM Throwable semantics"),
                 JdkIntrinsic.bridge("java/lang/IllegalArgumentException", "<init>", "(Ljava/lang/String;)V", "JDK_BRIDGE: IllegalArgumentException(String) keeps JVM Throwable semantics"),
                 JdkIntrinsic.bridge("java/lang/IllegalStateException", "<init>", "(Ljava/lang/String;)V", "JDK_BRIDGE: IllegalStateException(String) keeps JVM Throwable semantics"),

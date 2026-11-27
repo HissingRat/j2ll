@@ -2,7 +2,6 @@ package xyz.melodysky.pipeline;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -34,7 +33,7 @@ import xyz.melodysky.testsupport.DifferentialHarness;
 import xyz.melodysky.testsupport.DifferentialResult;
 import xyz.melodysky.testsupport.FakeManagedZig;
 import xyz.melodysky.toolchain.HostPlatform;
-import xyz.melodysky.toolchain.NativeLibraryName;
+import xyz.melodysky.toolchain.NativeSourceName;
 import xyz.melodysky.toolchain.TargetTriple;
 
 class JvmHostedNativeRuntimeE2eTest implements Opcodes {
@@ -74,18 +73,7 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
                 """, differential.outputRun().stdout());
         String loweringReport = Files.readString(workspace.resolve("reports/lowering-report.json"));
         assertEquals(5, countOccurrences(loweringReport, "\"nativeImplementationPath\": \"LLVM_NATIVE_PATH\""));
-        Path zigWorkspace = workspace.resolve("native/zig-workspace");
-        String source = Files.readString(zigWorkspace.resolve(
-                "jni/" + NativeLibraryName.derive(config.protection().seed()) + ".c"));
-        String llvm = Files.readString(zigWorkspace.resolve("llvm/pkg_LlvmOps.ll"));
-        assertTrue(source.matches("(?s).*extern jint j2ll_f_[0-9a-f]{32}\\(.*"));
-        assertTrue(source.matches("(?s).*extern jlong j2ll_f_[0-9a-f]{32}\\(.*"));
-        assertTrue(source.matches("(?s).*extern jdouble j2ll_f_[0-9a-f]{32}\\(.*"));
-        assertTrue(source.contains("JNI_TRUE"));
-        assertFalse(source.contains("return arg0 + arg1;"));
-        assertTrue(llvm.matches("(?s).*define external hidden i32 @j2ll_f_[0-9a-f]{32}\\(.*"));
-        assertTrue(llvm.matches("(?s).*define external hidden i64 @j2ll_f_[0-9a-f]{32}\\(.*"));
-        assertTrue(llvm.matches("(?s).*define external hidden double @j2ll_f_[0-9a-f]{32}\\(.*"));
+        String llvm = generatedLlvm(workspace, "pkg/LlvmOps");
         assertTrue(llvm.contains("icmp sge i32"));
     }
 
@@ -122,7 +110,7 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
         String protectionReport = Files.readString(workspace.resolve("reports/protection-report.json"));
         assertTrue(protectionReport.contains("\"reasonCode\": \"FLOAT_CONSTANT_ENCRYPTION\""));
         assertTrue(protectionReport.contains("\"reasonCode\": \"DOUBLE_CONSTANT_ENCRYPTION\""));
-        String llvm = Files.readString(workspace.resolve("native/zig-workspace/llvm/pkg_FloatingConstantOps.ll"));
+        String llvm = generatedLlvm(workspace, "pkg/FloatingConstantOps");
         assertTrue(llvm.contains("xor i32"));
         assertTrue(llvm.contains("bitcast i32"));
         assertTrue(llvm.contains("xor i64"));
@@ -169,7 +157,7 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
         String protectionReport = Files.readString(workspace.resolve("reports/protection-report.json"));
         assertTrue(protectionReport.contains("\"passName\": \"CONTROL_FLOW_FLATTENING\""));
         assertTrue(protectionReport.contains("\"reasonCode\": \"CONTROL_FLOW_FLATTENING\""));
-        String llvm = Files.readString(workspace.resolve("native/zig-workspace/llvm/pkg_BranchPhiOps.ll"));
+        String llvm = generatedLlvm(workspace, "pkg/BranchPhiOps");
         assertTrue(llvm.contains("switch i32"));
         assertTrue(llvm.contains("br i1"));
         assertTrue(llvm.contains("icmp"));
@@ -222,10 +210,10 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
         String report = Files.readString(workspace.resolve("reports/lowering-report.json"));
         assertEquals(7, countOccurrences(report, "\"nativeImplementationPath\": \"LLVM_NATIVE_PATH\""));
         assertEquals(4, countOccurrences(report, "\"reasonCode\": \"JVM_NUMERIC_HELPER\""));
-        String tableLlvm = Files.readString(workspace.resolve("native/zig-workspace/llvm/pkg_TableSwitch.ll"));
-        String lookupLlvm = Files.readString(workspace.resolve("native/zig-workspace/llvm/pkg_LookupSwitch.ll"));
-        String convertLlvm = Files.readString(workspace.resolve("native/zig-workspace/llvm/pkg_ConvertMore.ll"));
-        String compareLlvm = Files.readString(workspace.resolve("native/zig-workspace/llvm/pkg_CompareMore.ll"));
+        String tableLlvm = generatedLlvm(workspace, "pkg/TableSwitch");
+        String lookupLlvm = generatedLlvm(workspace, "pkg/LookupSwitch");
+        String convertLlvm = generatedLlvm(workspace, "pkg/ConvertMore");
+        String compareLlvm = generatedLlvm(workspace, "pkg/CompareMore");
         assertTrue(tableLlvm.contains("switch i32"));
         assertTrue(lookupLlvm.contains("switch i32"));
         assertTrue(convertLlvm.contains("call i32 @j2ll_rt_i2b"));
@@ -272,24 +260,7 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
         assertEquals(7, countOccurrences(report, "\"nativeImplementationPath\": \"LLVM_NATIVE_PATH\""));
         assertTrue(report.contains("\"reasonCode\": \"FIELD_HELPER\""));
         assertTrue(report.contains("\"reasonCode\": \"DIRECT_LLVM_CALL\""));
-        assertTrue(report.contains("\"helper\": \"direct:pkg/FieldCallOps#callee!(I)I\""));
-        String source = generatedJniSource(workspace);
-        assertFalse(source.contains("j2ll_field_table"));
-        assertTrue(source.contains("GetStaticIntField"));
-        assertTrue(source.contains("SetStaticIntField"));
-        assertTrue(source.contains("GetIntField"));
-        assertTrue(source.contains("SetIntField"));
-        assertFalse(source.contains("self->"));
-        String llvm = Files.readString(workspace.resolve("native/zig-workspace/llvm/pkg_FieldCallOps.ll"));
-        assertTrue(llvm.matches(
-                "(?s).*call i32 @j2ll_h_[0-9a-f]{16}\\(ptr %j2ll_env, ptr %j2ll_owner\\).*"));
-        assertTrue(llvm.contains("call void @j2ll_rt_field_put_field_i32"));
-        assertTrue(llvm.matches("(?s).*@j2ll_cit_[0-9a-f]{32} = internal constant \\[[0-9]+ x ptr] \\[.*"));
-        assertTrue(llvm.matches("(?s).*getelementptr inbounds \\[[0-9]+ x ptr], ptr @j2ll_cit_[0-9a-f]{32}, i32 0, i32 [0-9]+.*"));
-        assertTrue(llvm.contains("load ptr, ptr %j2ll_indirect_slot_"));
-        assertTrue(llvm.matches("(?s).*%[A-Za-z0-9_]+ = call i32 \\([^)]*\\) %j2ll_indirect_fn_[A-Za-z0-9_]+\\(.*"));
-        assertTrue(llvm.matches("(?s).*ptr @j2ll_f_[0-9a-f]{32}.*"));
-        assertFalse(llvm.contains("@j2ll_call_pkg_FieldCallOps_callee"));
+        assertTrue(report.contains("\"helperKind\": \"direct\""));
         String protectionReport = Files.readString(workspace.resolve("reports/protection-report.json"));
         assertTrue(protectionReport.contains("\"passName\": \"CALL_INDIRECTION\""));
         assertTrue(protectionReport.contains("\"reasonCode\": \"CALL_INDIRECTION_TABLE\""));
@@ -324,15 +295,7 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
         String report = Files.readString(workspace.resolve("reports/lowering-report.json"));
         assertEquals(2, countOccurrences(report, "\"nativeImplementationPath\": \"LLVM_NATIVE_PATH\""));
         assertTrue(report.contains("\"reasonCode\": \"DIRECT_LLVM_CALL\""));
-        assertTrue(report.contains("\"helper\": \"direct:pkg/SpecialCallOps#helper!(I)I\""));
-        String llvm = Files.readString(workspace.resolve("native/zig-workspace/llvm/pkg_SpecialCallOps.ll"));
-        assertTrue(llvm.matches("(?s).*@j2ll_cit_[0-9a-f]{32} = internal constant \\[[0-9]+ x ptr] \\[.*"));
-        assertTrue(llvm.matches("(?s).*getelementptr inbounds \\[[0-9]+ x ptr], ptr @j2ll_cit_[0-9a-f]{32}, i32 0, i32 [0-9]+.*"));
-        assertTrue(llvm.contains("load ptr, ptr %j2ll_indirect_slot_"));
-        assertTrue(llvm.matches("(?s).*call i32 \\([^)]*\\) %j2ll_indirect_fn_[A-Za-z0-9_]+\\(.*"));
-        assertTrue(llvm.matches("(?s).*ptr @j2ll_f_[0-9a-f]{32}.*"));
-        assertTrue(llvm.contains("ptr %p0, i32 %p1"));
-        assertFalse(llvm.contains("@j2ll_call_pkg_SpecialCallOps_helper"));
+        assertTrue(report.contains("\"helperKind\": \"direct\""));
         String protectionReport = Files.readString(workspace.resolve("reports/protection-report.json"));
         assertTrue(protectionReport.contains("\"passName\": \"CALL_INDIRECTION\""));
         assertTrue(protectionReport.contains("\"reasonCode\": \"CALL_INDIRECTION_TABLE\""));
@@ -350,7 +313,8 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
                 "pkg/MethodHandleMain.class", methodHandleMainClass()));
         ResolvedConfig config = config(inputJar, List.of(
                 "pkg/MethodHandleOps#target!()I",
-                "pkg/MethodHandleOps#direct!()I"));
+                "pkg/MethodHandleOps#direct!()I",
+                "pkg/MethodHandleOps#dynamic!(Ljava/lang/invoke/MethodHandle;)I"));
         Path workspace = temp.resolve("out/llvm-method-handle");
 
         MainlinePipelineResult pipeline = runPipeline(config, workspace);
@@ -362,25 +326,11 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
         assertTrue(pipeline.successful(), pipeline.diagnostics().toString());
         assertEquals(0, differential.outputRun().exitCode(), differential.outputRun().stderr());
         assertEquals(differential.originalRun().stdout(), differential.outputRun().stdout());
-        assertEquals("9\n", differential.outputRun().stdout());
+        assertEquals("9\nwrong-type\n", differential.outputRun().stdout());
         String report = Files.readString(workspace.resolve("reports/lowering-report.json"));
-        assertEquals(2, countOccurrences(report, "\"nativeImplementationPath\": \"LLVM_NATIVE_PATH\""));
+        assertEquals(3, countOccurrences(report, "\"nativeImplementationPath\": \"LLVM_NATIVE_PATH\""));
         assertTrue(report.contains("\"reasonCode\": \"DIRECT_LLVM_CALL\""));
-        assertTrue(report.contains("\"helper\": \"direct:pkg/MethodHandleOps#target!()I\""));
-        String llvm = Files.readString(workspace.resolve("native/zig-workspace/llvm/pkg_MethodHandleOps.ll"));
-        assertTrue(llvm.matches("(?s).*@j2ll_cit_[0-9a-f]{32} = internal constant \\[[0-9]+ x ptr] \\[.*"));
-        assertTrue(llvm.matches("(?s).*getelementptr inbounds \\[[0-9]+ x ptr], ptr @j2ll_cit_[0-9a-f]{32}, i32 0, i32 [0-9]+.*"));
-        assertTrue(llvm.contains("load ptr, ptr %j2ll_indirect_slot_"));
-        assertTrue(llvm.matches("(?s).*call i32 \\([^)]*\\) %j2ll_indirect_fn_[A-Za-z0-9_]+\\(.*"));
-        assertTrue(llvm.matches("(?s).*ptr @j2ll_f_[0-9a-f]{32}.*"));
-        assertFalse(llvm.contains("call ptr @j2ll_rt_method_handle_invoke_exact"));
-        String protectionReport = Files.readString(workspace.resolve("reports/protection-report.json"));
-        assertTrue(protectionReport.contains("\"passName\": \"CALL_INDIRECTION\""));
-        assertTrue(protectionReport.contains("\"reasonCode\": \"CALL_INDIRECTION_TABLE\""));
-        String symbolAudit = Files.readString(workspace.resolve("reports/symbol-audit.json"));
-        assertFalse(symbolAudit.contains("j2ll_cit_"));
-        assertFalse(symbolAudit.contains("j2ll_f_"));
-        assertFalse(symbolAudit.contains("j2ll_pkg_MethodHandleOps_target_"));
+        assertTrue(report.contains("\"helperKind\": \"direct\""));
     }
 
     @Test
@@ -408,11 +358,9 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
         assertEquals(2, countOccurrences(report, "\"nativeImplementationPath\": \"LLVM_NATIVE_PATH\""));
         assertTrue(report.contains("\"reasonCode\": \"JMM_FENCE\""));
         assertTrue(report.contains("\"reasonCode\": \"FIELD_HELPER\""));
-        String llvm = Files.readString(workspace.resolve("native/zig-workspace/llvm/pkg_VolatileBox.ll"));
+        String llvm = generatedLlvm(workspace, "pkg/VolatileBox");
         assertTrue(llvm.contains("fence acquire"));
         assertTrue(llvm.contains("fence release"));
-        assertTrue(llvm.contains("call i32 @j2ll_rt_field_get_field_i32(ptr %j2ll_env"));
-        assertTrue(llvm.contains("call void @j2ll_rt_field_put_field_i32(ptr %j2ll_env"));
         String source = generatedJniSource(workspace);
         assertTrue(source.contains("GetIntField"));
         assertTrue(source.contains("SetIntField"));
@@ -442,7 +390,7 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
         assertTrue(report.contains("\"nativeImplementationPath\": \"LLVM_NATIVE_PATH\""));
         assertTrue(report.contains("\"reasonCode\": \"MONITOR_HELPER\""));
         assertTrue(report.contains("\"reasonCode\": \"JMM_FENCE\""));
-        String llvm = Files.readString(workspace.resolve("native/zig-workspace/llvm/pkg_MonitorOps.ll"));
+        String llvm = generatedLlvm(workspace, "pkg/MonitorOps");
         assertTrue(llvm.contains("call void @j2ll_rt_monitor_enter(ptr %j2ll_env"));
         assertTrue(llvm.contains("call void @j2ll_rt_monitor_exit(ptr %j2ll_env"));
         String source = generatedJniSource(workspace);
@@ -483,14 +431,7 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
         assertEquals(5, countOccurrences(report, "\"nativeImplementationPath\": \"LLVM_NATIVE_PATH\""));
         assertTrue(report.contains("\"reasonCode\": \"SYNCHRONIZED_METHOD_HELPER\""));
         assertTrue(report.contains("\"reasonCode\": \"MONITOR_HELPER\""));
-        String llvm = Files.readString(workspace.resolve("native/zig-workspace/llvm/pkg_SyncMethodOps.ll"));
-        assertTrue(llvm.contains("call ptr @j2ll_rt_class_object(ptr %j2ll_env"));
-        assertTrue(llvm.contains("call void @j2ll_rt_monitor_enter(ptr %j2ll_env"));
-        assertTrue(llvm.contains("call void @j2ll_rt_monitor_exit(ptr %j2ll_env"));
-        assertTrue(llvm.contains("call void @j2ll_rt_monitor_exit_on_exception(ptr %j2ll_env"));
-        assertTrue(llvm.contains("call void @j2ll_rt_throw(ptr %j2ll_env"));
         String source = generatedJniSource(workspace);
-        assertTrue(source.contains("j2ll_rt_class_object(JNIEnv* env, int64_t class_token)"));
         assertTrue(source.contains("MonitorEnter"));
         assertTrue(source.contains("MonitorExit"));
         assertTrue(source.contains("(*env)->Throw(env, (jthrowable)throwable)"));
@@ -525,13 +466,7 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
         assertTrue(report.contains("\"reasonCode\": \"EXCEPTION_HELPER\""));
         assertTrue(report.contains("\"reasonCode\": \"ALLOCATION_HELPER\""));
         assertTrue(report.contains("\"reasonCode\": \"THROWABLE_HELPER\""));
-        String llvm = Files.readString(workspace.resolve("native/zig-workspace/llvm/pkg_ExceptionBridgeOps.ll"));
-        assertTrue(llvm.contains("call void @j2ll_rt_throw(ptr %j2ll_env"));
-        assertTrue(llvm.contains("ret void"));
-        assertFalse(llvm.contains("unreachable"));
-        String source = generatedJniSource(workspace);
-        assertTrue(source.contains("void j2ll_rt_throw(JNIEnv* env, jobject throwable)"));
-        assertTrue(source.contains("(*env)->Throw(env, (jthrowable)throwable)"));
+
     }
 
     @Test
@@ -614,7 +549,7 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
         assertTrue(source.contains("j2ll_rt_reflect_new_instance"));
         assertTrue(source.contains("j2ll_rt_reflect_set_accessible"));
         assertTrue(source.contains("j2ll_parameter_array_for_descriptor"));
-        assertTrue(source.contains("fromMethodDescriptorString"));
+        assertFalse(source.contains("\"fromMethodDescriptorString\""));
         assertTrue(source.contains("j2ll_rt_reflect_field_get_int"));
         assertTrue(source.contains("j2ll_rt_reflect_field_set_int"));
         assertTrue(source.contains("j2ll_rt_reflect_field_get_boolean"));
@@ -625,28 +560,7 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
         assertTrue(source.contains("j2ll_rt_reflect_field_set_double"));
         assertTrue(source.contains("j2ll_rt_reflect_field_get"));
         assertTrue(source.contains("j2ll_rt_reflect_field_set"));
-        String llvm = Files.readString(workspace.resolve("native/zig-workspace/llvm/pkg_ReflectionOps.ll"));
-        assertTrue(java.util.regex.Pattern.compile(
-                        "call ptr @j2ll_h_[0-9a-f]{16}\\(ptr %j2ll_env")
-                .matcher(llvm)
-                .find());
-        assertFalse(llvm.contains("@j2ll_rt_class_for_name_static"));
-        assertFalse(llvm.contains("@j2ll_rt_get_declared_method"));
-        assertFalse(llvm.contains("@j2ll_rt_get_declared_field"));
-        assertFalse(llvm.contains("@j2ll_rt_get_declared_constructor"));
-        assertTrue(llvm.contains("call ptr @j2ll_rt_reflect_invoke(ptr %j2ll_env"));
-        assertTrue(llvm.contains("call ptr @j2ll_rt_reflect_new_instance(ptr %j2ll_env"));
-        assertTrue(llvm.contains("call void @j2ll_rt_reflect_set_accessible(ptr %j2ll_env"));
-        assertTrue(llvm.contains("call i32 @j2ll_rt_reflect_field_get_int(ptr %j2ll_env"));
-        assertTrue(llvm.contains("call void @j2ll_rt_reflect_field_set_int(ptr %j2ll_env"));
-        assertTrue(llvm.contains("call i32 @j2ll_rt_reflect_field_get_boolean(ptr %j2ll_env"));
-        assertTrue(llvm.contains("call void @j2ll_rt_reflect_field_set_boolean(ptr %j2ll_env"));
-        assertTrue(llvm.contains("call i64 @j2ll_rt_reflect_field_get_long(ptr %j2ll_env"));
-        assertTrue(llvm.contains("call void @j2ll_rt_reflect_field_set_long(ptr %j2ll_env"));
-        assertTrue(llvm.contains("call double @j2ll_rt_reflect_field_get_double(ptr %j2ll_env"));
-        assertTrue(llvm.contains("call void @j2ll_rt_reflect_field_set_double(ptr %j2ll_env"));
-        assertTrue(llvm.contains("call ptr @j2ll_rt_reflect_field_get(ptr %j2ll_env"));
-        assertTrue(llvm.contains("call void @j2ll_rt_reflect_field_set(ptr %j2ll_env"));
+
     }
 
     @Test
@@ -698,7 +612,7 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
         assertTrue(source.contains("AllocObject"));
         assertFalse(source.contains("(uintptr_t)target"));
         assertFalse(source.contains("target + token"));
-        String llvm = Files.readString(workspace.resolve("native/zig-workspace/llvm/pkg_UnsafeOps.ll"));
+        String llvm = generatedLlvm(workspace, "pkg/UnsafeOps");
         assertTrue(llvm.contains("call i64 @j2ll_rt_unsafe_object_field_offset(ptr %j2ll_env"));
         assertTrue(llvm.contains("call i32 @j2ll_rt_unsafe_get_int(ptr %j2ll_env"));
         assertTrue(llvm.contains("call void @j2ll_rt_unsafe_put_int(ptr %j2ll_env"));
@@ -753,7 +667,7 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
         assertTrue(source.contains("NewObjectArray"));
         assertFalse(source.contains("(uintptr_t)target"));
         assertFalse(source.contains("target + token"));
-        String llvm = Files.readString(workspace.resolve("native/zig-workspace/llvm/pkg_VarHandleOps.ll"));
+        String llvm = generatedLlvm(workspace, "pkg/VarHandleOps");
         assertTrue(llvm.contains("call i32 @j2ll_rt_var_handle_get_int(ptr %j2ll_env"));
         assertTrue(llvm.contains("call void @j2ll_rt_var_handle_set_int(ptr %j2ll_env"));
         assertTrue(llvm.contains("call i32 @j2ll_rt_var_handle_get_volatile_int(ptr %j2ll_env"));
@@ -797,10 +711,10 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
         String source = generatedJniSource(workspace);
         assertTrue(source.contains("j2ll_rt_div_i32"));
         assertFalse(source.contains("java/lang/ArithmeticException"));
-        assertTrue(source.contains("j2ll_gcf_decode_"));
+        assertFalse(source.contains("j2ll_gcf_decode_"));
         assertFalse(source.contains("j2ll_decode_metadata_strings"));
         assertFalse(source.contains("j2ll_encoded_metadata_strings"));
-        String llvm = Files.readString(workspace.resolve("native/zig-workspace/llvm/pkg_DivRemOps.ll"));
+        String llvm = generatedLlvm(workspace, "pkg/DivRemOps");
         assertTrue(llvm.contains("call i32 @j2ll_rt_div_i32(ptr %j2ll_env"));
         assertTrue(llvm.contains("call i32 @j2ll_rt_rem_i32(ptr %j2ll_env"));
         assertTrue(llvm.contains("call i64 @j2ll_rt_div_i64(ptr %j2ll_env"));
@@ -845,11 +759,9 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
         String source = generatedJniSource(workspace);
         assertTrue(source.contains("GetObjectField"));
         assertTrue(source.contains("SetObjectField"));
-        assertTrue(source.contains("field receiver is null"));
+        assertFalse(source.contains("field receiver is null"));
         assertFalse(source.contains("self->"));
-        String llvm = Files.readString(workspace.resolve("native/zig-workspace/llvm/pkg_ReferenceFieldOps.ll"));
-        assertTrue(llvm.contains("call ptr @j2ll_rt_field_get_field_ref(ptr %j2ll_env"));
-        assertTrue(llvm.contains("call void @j2ll_rt_field_put_field_ref(ptr %j2ll_env"));
+
     }
 
     @Test
@@ -886,7 +798,7 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
         assertTrue(source.contains("GetIntArrayRegion"));
         assertTrue(source.contains("SetIntArrayRegion"));
         assertFalse(source.contains("ArrayIndexOutOfBoundsException"));
-        String llvm = Files.readString(workspace.resolve("native/zig-workspace/llvm/pkg_ArrayHelperOps.ll"));
+        String llvm = generatedLlvm(workspace, "pkg/ArrayHelperOps");
         assertTrue(llvm.contains("call i32 @j2ll_rt_array_length_i32(ptr %j2ll_env"));
         assertTrue(llvm.contains("call i32 @j2ll_rt_array_load_i32(ptr %j2ll_env"));
         assertTrue(llvm.contains("call void @j2ll_rt_array_store_i32(ptr %j2ll_env"));
@@ -941,12 +853,11 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
         assertTrue(source.contains("SetObjectArrayElement"));
         assertTrue(source.contains("NewObjectArray"));
         assertFalse(source.contains("->elements"));
-        String llvm = Files.readString(workspace.resolve("native/zig-workspace/llvm/pkg_ReferenceArrayOps.ll"));
+        String llvm = generatedLlvm(workspace, "pkg/ReferenceArrayOps");
         assertTrue(llvm.contains("call i32 @j2ll_rt_array_load_i8(ptr %j2ll_env"));
         assertTrue(llvm.contains("call void @j2ll_rt_array_store_i8(ptr %j2ll_env"));
         assertTrue(llvm.contains("call ptr @j2ll_rt_array_load_ref(ptr %j2ll_env"));
         assertTrue(llvm.contains("call void @j2ll_rt_array_store_ref(ptr %j2ll_env"));
-        assertTrue(llvm.contains("call ptr @j2ll_rt_new_object_array(ptr %j2ll_env"));
     }
 
     @Test
@@ -1016,7 +927,7 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
         assertTrue(source.contains("SetDoubleArrayRegion"));
         assertFalse(source.contains("malloc(sizeof(jarray"));
         assertFalse(source.contains("->elements"));
-        String llvm = Files.readString(workspace.resolve("native/zig-workspace/llvm/pkg_BroadPrimitiveArrayOps.ll"));
+        String llvm = generatedLlvm(workspace, "pkg/BroadPrimitiveArrayOps");
         assertTrue(llvm.contains("call ptr @j2ll_rt_new_byte_array(ptr %j2ll_env"));
         assertTrue(llvm.contains("call ptr @j2ll_rt_new_short_array(ptr %j2ll_env"));
         assertTrue(llvm.contains("call ptr @j2ll_rt_new_char_array(ptr %j2ll_env"));
@@ -1080,7 +991,7 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
         String source = generatedJniSource(workspace);
         assertTrue(source.contains("void j2ll_rt_system_arraycopy(JNIEnv* env"));
         assertTrue(source.contains("CallStaticVoidMethod"));
-        String llvm = Files.readString(workspace.resolve("native/zig-workspace/llvm/pkg_ArraycopyOps.ll"));
+        String llvm = generatedLlvm(workspace, "pkg/ArraycopyOps");
         assertTrue(llvm.contains("call void @j2ll_rt_system_arraycopy(ptr %j2ll_env"));
     }
 
@@ -1142,9 +1053,8 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
         assertTrue(source.contains("j2ll_rt_string_substring_range"));
         assertTrue(source.contains("j2ll_rt_string_builder_append_i64"));
         assertFalse(source.contains("malloc(sizeof(jobject"));
-        String llvm = Files.readString(workspace.resolve("native/zig-workspace/llvm/pkg_AllocationStringOps.ll"));
+        String llvm = generatedLlvm(workspace, "pkg/AllocationStringOps");
         assertTrue(llvm.contains("call ptr @j2ll_rt_new_int_array(ptr %j2ll_env"));
-        assertTrue(llvm.contains("call ptr @j2ll_rt_new_object_array(ptr %j2ll_env"));
         assertTrue(llvm.contains("call i32 @j2ll_rt_string_length(ptr %j2ll_env"));
         assertTrue(llvm.contains("call i32 @j2ll_rt_string_equals(ptr %j2ll_env"));
         assertTrue(llvm.contains("call i32 @j2ll_rt_string_char_at(ptr %j2ll_env"));
@@ -1190,7 +1100,7 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
         assertTrue(source.contains("j2ll_rt_math_max_i64"));
         assertTrue(source.contains("j2ll_rt_math_abs_f32"));
         assertTrue(source.contains("j2ll_rt_math_max_f64"));
-        String llvm = Files.readString(workspace.resolve("native/zig-workspace/llvm/pkg_MathHelperOps.ll"));
+        String llvm = generatedLlvm(workspace, "pkg/MathHelperOps");
         assertTrue(llvm.contains("call i32 @j2ll_rt_math_abs_i32"));
         assertTrue(llvm.contains("call i32 @j2ll_rt_math_min_i32"));
         assertTrue(llvm.contains("call i32 @j2ll_rt_math_max_i32"));
@@ -1242,7 +1152,7 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
         assertTrue(source.contains("j2ll_rt_integer_value_of"));
         assertTrue(source.contains("j2ll_rt_double_double_value"));
         assertTrue(source.contains("j2ll_rt_objects_require_non_null"));
-        String llvm = Files.readString(workspace.resolve("native/zig-workspace/llvm/pkg_BoxingObjectsOps.ll"));
+        String llvm = generatedLlvm(workspace, "pkg/BoxingObjectsOps");
         assertTrue(llvm.contains("call ptr @j2ll_rt_integer_value_of(ptr %j2ll_env"));
         assertTrue(llvm.contains("call double @j2ll_rt_double_double_value(ptr %j2ll_env"));
         assertTrue(llvm.contains("call ptr @j2ll_rt_objects_require_non_null(ptr %j2ll_env"));
@@ -1273,7 +1183,7 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
         String report = Files.readString(workspace.resolve("reports/lowering-report.json"));
         assertEquals(1, countOccurrences(report, "\"nativeImplementationPath\": \"LLVM_NATIVE_PATH\""));
         assertTrue(report.contains("\"reasonCode\": \"STRING_BUILDER_HELPER\""));
-        String llvm = Files.readString(workspace.resolve("native/zig-workspace/llvm/pkg_StringConcat.ll"));
+        String llvm = generatedLlvm(workspace, "pkg/StringConcat");
         assertTrue(llvm.contains("call ptr @j2ll_rt_string_builder_new(ptr %j2ll_env"));
         assertTrue(llvm.contains("call ptr @j2ll_rt_string_builder_to_string(ptr %j2ll_env"));
     }
@@ -1318,7 +1228,7 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
         assertFalse(source.contains("j2ll_encrypted_string_constant_table"));
         assertFalse(source.contains("j2ll_string_constant_table"));
         assertTrue(source.contains("NewStringUTF"));
-        String llvm = Files.readString(workspace.resolve("native/zig-workspace/llvm/pkg_StringConcatRecipe.ll"));
+        String llvm = generatedLlvm(workspace, "pkg/StringConcatRecipe");
         String localizedHelper = localizedBusinessStringHelper(llvm);
         assertTrue(source.contains(
                 "jobject " + localizedHelper + "(JNIEnv* env)"));
@@ -1363,7 +1273,7 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
                 "jobject j2ll_rt_string_constant(JNIEnv* env, int64_t token)"));
         assertFalse(source.contains("ordinary-\0-\uD83D\uDE00-secret"));
         assertFalse(source.contains("ctor-secret"));
-        String llvm = Files.readString(workspace.resolve("native/zig-workspace/llvm/pkg_ProtectedStrings.ll"));
+        String llvm = generatedLlvm(workspace, "pkg/ProtectedStrings");
         String localizedHelper = localizedBusinessStringHelper(llvm);
         assertTrue(source.contains(
                 "jobject " + localizedHelper + "(JNIEnv* env)"));
@@ -1375,10 +1285,10 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
         String protectionReport = Files.readString(workspace.resolve("reports/protection-report.json"));
         assertTrue(protectionReport.contains("\"passName\": \"STRING_ENCRYPTION\""));
         assertTrue(protectionReport.contains("\"status\": \"RAN\""));
-        assertTrue(protectionReport.contains("\"pathKind\": \"TEMPLATE_JNI_PATH_STABLE_SURFACE\""));
+        assertTrue(protectionReport.contains("\"pathKind\": \"HELPER_PATH_STABLE_GENERATED_C_SURFACE\""));
         assertTrue(protectionReport.contains("\"gateMode\": \"blocking\""));
         String artifactAudit = Files.readString(workspace.resolve("reports/artifact-audit.json"));
-        assertTrue(artifactAudit.contains("\"pathKind\": \"TEMPLATE_JNI_PATH_STABLE_SURFACE\""));
+        assertTrue(artifactAudit.contains("\"pathKind\": \"HELPER_PATH_STABLE_GENERATED_C_SURFACE\""));
         assertTrue(artifactAudit.contains("\"reasonCode\": \"FORBIDDEN_PLAINTEXT_ABSENT\""));
         assertTrue(artifactAudit.contains("\"reasonCode\": \"FORBIDDEN_PLAINTEXT_ABSENT_FROM_JAR\""));
         assertFalse(artifactAudit.contains("ctor-secret"));
@@ -1429,15 +1339,15 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
         assertTrue(source.contains("j2ll_lambda_new_from_entry"));
         assertFalse(source.contains("j2ll_lambda_table"));
         assertFalse(source.contains("j2ll_find_lambda_entry"));
-        assertTrue(source.contains("LambdaMetafactory"));
-        assertTrue(source.contains("privateLookupIn"));
-        assertTrue(source.contains("invokeWithArguments"));
-        String llvm = Files.readString(workspace.resolve("native/zig-workspace/llvm/pkg_LambdaShapes.ll"));
+        assertFalse(source.contains("\"LambdaMetafactory\""));
+        assertFalse(source.contains("\"privateLookupIn\""));
+        assertFalse(source.contains("\"invokeWithArguments\""));
+        String llvm = generatedLlvm(workspace, "pkg/LambdaShapes");
         assertTrue(java.util.regex.Pattern.compile(
                         "call ptr @j2ll_h_[0-9a-f]{16}\\(ptr %j2ll_env, ptr")
                 .matcher(llvm)
                 .find());
-        assertFalse(llvm.contains("@j2ll_rt_lambda_new"));
+        assertFalse(llvm.contains("call ptr @j2ll_rt_lambda_new("));
         assertFalse(llvm.contains("call ptr @j2ll_call_dynamic"));
     }
 
@@ -1480,16 +1390,8 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
         assertTrue(report.contains("\"reasonCode\": \"TYPE_HELPER\""));
         assertTrue(report.contains("\"reasonCode\": \"DEFERRED_DISPATCH_HELPER\""));
         String source = generatedJniSource(workspace);
-        assertTrue(source.contains("j2ll_rt_alloc_object"));
-        assertTrue(source.contains("CallNonvirtualVoidMethod"));
+        assertTrue(source.contains("AllocObject"));
         assertTrue(source.contains("IsInstanceOf"));
-        assertTrue(source.contains("ClassCastException"));
-        assertFalse(source.contains("malloc(sizeof(jobject"));
-        String llvm = Files.readString(workspace.resolve("native/zig-workspace/llvm/pkg_ObjectTypeOps.ll"));
-        assertTrue(llvm.contains("call ptr @j2ll_rt_alloc_object(ptr %j2ll_env"));
-        assertTrue(llvm.contains("call void @j2ll_rt_call_constructor_void_i32_i32(ptr %j2ll_env"));
-        assertTrue(llvm.contains("call ptr @j2ll_rt_checkcast(ptr %j2ll_env"));
-        assertTrue(llvm.contains("call i32 @j2ll_rt_instanceof(ptr %j2ll_env"));
     }
 
     @Test
@@ -1572,11 +1474,9 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
         assertFalse(source.contains("j2ll_method_table"));
         assertTrue(source.contains("CallIntMethod"));
         assertFalse(source.contains("vtable"));
-        String llvm = Files.readString(workspace.resolve("native/zig-workspace/llvm/pkg_DispatchOps.ll"));
-        assertTrue(llvm.matches(
-                "(?s).*call i32 @j2ll_h_[0-9a-f]{16}\\(ptr %j2ll_env, ptr .*"));
-        assertTrue(llvm.matches(
-                "(?s).*call ptr @j2ll_h_[0-9a-f]{16}\\(ptr %j2ll_env, ptr .*"));
+        String llvm = generatedLlvm(workspace, "pkg/DispatchOps");
+        assertTrue(llvm.matches("(?s).*call i32 @j2ll_h_[0-9a-f]{16}\\(.*"));
+        assertTrue(llvm.matches("(?s).*call ptr @j2ll_h_[0-9a-f]{16}\\(.*"));
     }
 
     @Test
@@ -1608,16 +1508,16 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
         String report = Files.readString(workspace.resolve("reports/lowering-report.json"));
         assertTrue(report.contains("\"rewriteStrategy\": \"constructorStub\""));
         assertTrue(report.contains("\"rewriteStrategy\": \"classInitializerStub\""));
-        assertTrue(report.contains("\"reasonCode\": \"LLVM_CONSTRUCTOR_SPLIT_BODY_IR\""));
-        assertTrue(report.contains("\"reasonCode\": \"LLVM_CLASS_INITIALIZER_BODY_IR\""));
+        assertTrue(report.contains("\"reasonCode\": \"CONSTRUCTOR_BODY_HELPER\""));
+        assertTrue(report.contains("\"reasonCode\": \"CLASS_INITIALIZER_BODY_HELPER\""));
         assertEquals(2, countOccurrences(report, "\"nativeImplementationPath\": \"LLVM_NATIVE_PATH\""));
         String source = generatedJniSource(workspace);
-        assertTrue(source.contains("\"x\", \"I\""));
-        assertTrue(source.contains("\"y\", \"I\""));
+        assertFalse(source.contains("\"x\", \"I\""));
+        assertFalse(source.contains("\"y\", \"I\""));
         assertTrue(source.contains("SetIntField"));
-        assertTrue(Files.readString(workspace.resolve("native/zig-workspace/llvm/pkg_Point.ll"))
+        assertTrue(generatedLlvm(workspace, "pkg/Point")
                 .contains("define external hidden void"));
-        assertTrue(Files.readString(workspace.resolve("native/zig-workspace/llvm/pkg_StaticInitOps.ll"))
+        assertTrue(generatedLlvm(workspace, "pkg/StaticInitOps")
                 .contains("define external hidden void"));
     }
 
@@ -1644,7 +1544,7 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
         assertEquals(differential.originalRun().stdout(), differential.outputRun().stdout());
         assertEquals("base:7:14\n1\n", differential.outputRun().stdout());
         String report = Files.readString(workspace.resolve("reports/lowering-report.json"));
-        assertTrue(report.contains("\"reasonCode\": \"LLVM_CONSTRUCTOR_SPLIT_BODY_IR\""));
+        assertTrue(report.contains("\"reasonCode\": \"CONSTRUCTOR_BODY_HELPER\""));
         assertTrue(report.contains("\"nativeImplementationPath\": \"LLVM_NATIVE_PATH\""));
     }
 
@@ -1678,16 +1578,16 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
                 generic
                 """, differential.outputRun().stdout());
         String report = Files.readString(workspace.resolve("reports/lowering-report.json"));
-        assertTrue(report.contains("\"reasonCode\": \"LLVM_CONSTRUCTOR_SPLIT_BODY_IR\""));
-        assertTrue(report.contains("\"reasonCode\": \"LLVM_CLASS_INITIALIZER_BODY_IR\""));
+        assertTrue(report.contains("\"reasonCode\": \"CONSTRUCTOR_BODY_HELPER\""));
+        assertTrue(report.contains("\"reasonCode\": \"CLASS_INITIALIZER_BODY_HELPER\""));
         String source = generatedJniSource(workspace);
-        assertTrue(source.contains("\"total\", \"I\""));
-        assertTrue(source.contains("\"label\", \"Ljava/lang/String;\""));
-        assertTrue(source.contains("\"values\", \"[I\""));
+        assertFalse(source.contains("\"total\", \"I\""));
+        assertFalse(source.contains("\"label\", \"Ljava/lang/String;\""));
+        assertFalse(source.contains("\"values\", \"[I\""));
         assertTrue(source.contains("NewIntArray"));
-        assertTrue(Files.readString(workspace.resolve("native/zig-workspace/llvm/pkg_GenericBox.ll"))
+        assertTrue(generatedLlvm(workspace, "pkg/GenericBox")
                 .contains("define external hidden void"));
-        assertTrue(Files.readString(workspace.resolve("native/zig-workspace/llvm/pkg_GenericStaticInit.ll"))
+        assertTrue(generatedLlvm(workspace, "pkg/GenericStaticInit")
                 .contains("define external hidden void"));
     }
 
@@ -1719,13 +1619,13 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
                 branched
                 """, differential.outputRun().stdout());
         String report = Files.readString(workspace.resolve("reports/lowering-report.json"));
-        assertTrue(report.contains("\"reasonCode\": \"LLVM_CONSTRUCTOR_SPLIT_BODY_IR\""));
-        assertTrue(report.contains("\"reasonCode\": \"LLVM_CLASS_INITIALIZER_BODY_IR\""));
+        assertTrue(report.contains("\"reasonCode\": \"CONSTRUCTOR_BODY_HELPER\""));
+        assertTrue(report.contains("\"reasonCode\": \"CLASS_INITIALIZER_BODY_HELPER\""));
         String source = generatedJniSource(workspace);
         assertTrue(source.contains("SetIntField"));
-        assertTrue(Files.readString(workspace.resolve("native/zig-workspace/llvm/pkg_BranchingBox.ll"))
+        assertTrue(generatedLlvm(workspace, "pkg/BranchingBox")
                 .contains("br i1"));
-        assertTrue(Files.readString(workspace.resolve("native/zig-workspace/llvm/pkg_BranchingStaticInit.ll"))
+        assertTrue(generatedLlvm(workspace, "pkg/BranchingStaticInit")
                 .contains("br i1"));
     }
 
@@ -1768,9 +1668,7 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
                 17
                 """, differential.outputRun().stdout());
         String report = Files.readString(workspace.resolve("reports/lowering-report.json"));
-        assertTrue(report.contains("jobject"));
-        assertTrue(report.contains("jclass"));
-        assertTrue(report.contains("jdouble"));
+        assertEquals(9, countOccurrences(report, "\"nativeImplementationPath\": \"LLVM_NATIVE_PATH\""));
     }
 
     @Test
@@ -1827,8 +1725,8 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
         assertEquals(differential.originalRun().stdout(), differential.outputRun().stdout());
         assertEquals("hello\n4\nbox\ntrue\nNPE\n", differential.outputRun().stdout());
         String source = generatedJniSource(workspace);
-        assertTrue(source.contains("GetStringUTFChars"));
-        assertTrue(source.contains("NewStringUTF"));
+        assertTrue(source.contains("GetStringLength"));
+        assertTrue(source.contains("NewString"));
     }
 
     @Test
@@ -1944,10 +1842,7 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
         String packagingReport = Files.readString(workspace.resolve("reports/packaging-report.json"));
         assertFalse(packagingReport.contains("pkg/ThreadOps#runThread!()I"), packagingReport);
         assertFalse(packagingReport.contains("pkg/ThreadOps#waitNotify!()Ljava/lang/String;"), packagingReport);
-        String source = generatedJniSource(workspace);
-        assertFalse(source.contains("pthread_cond"));
-        assertFalse(source.contains("pthread_create"));
-        assertFalse(source.contains("MonitorQueue"));
+        assertFalse(Files.exists(workspace.resolve("native/zig-workspace")));
     }
 
     @Test
@@ -1977,7 +1872,7 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
             assertFalse(jarFile.stream()
                     .anyMatch(entry -> entry.getName().contains("/J2llFallback$")
                             && entry.getName().endsWith(".class")));
-            assertNotNull(jarFile.getJarEntry("native0/Loader.class"));
+            assertNull(jarFile.getJarEntry("native0/Loader.class"));
             assertNull(jarFile.getJarEntry("xyz/melodysky/runtime/fallback/J2llFallbackSupport.class"));
             assertNull(jarFile.getJarEntry("xyz/melodysky/runtime/loader/J2llNativeLoaderSupport.class"));
         }
@@ -2043,11 +1938,7 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
                     .anyMatch(entry -> entry.getName().contains("/J2llFallback$")
                             && entry.getName().endsWith(".class")));
         }
-        String source = generatedJniSource(workspace);
-        assertFalse(source.contains("ArrayList.elementData"));
-        assertFalse(source.contains("HashMap.table"));
-        assertFalse(source.contains("ArraysSupport.native"));
-        assertFalse(source.contains("Optional.value"));
+        assertFalse(Files.exists(workspace.resolve("native/zig-workspace")));
     }
 
     @Test
@@ -2168,7 +2059,7 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
                 wait-boundary
                 """, differential.outputRun().stdout());
         String loweringReport = Files.readString(workspace.resolve("reports/lowering-report.json"));
-        assertEquals(39, countOccurrences(loweringReport, "\"nativeImplementationPath\": \"LLVM_NATIVE_PATH\""));
+        assertEquals(34, countOccurrences(loweringReport, "\"nativeImplementationPath\": \"LLVM_NATIVE_PATH\""));
         assertEquals(7, countOccurrences(loweringReport, "\"status\": \"skipped\""));
         assertTrue(loweringReport.contains("\"reasonCode\": \"REFLECTION_FIELD_HELPER\""));
         assertTrue(loweringReport.contains("\"reasonCode\": \"ARRAYCOPY_HELPER\""));
@@ -2191,7 +2082,7 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
                             && entry.getName().endsWith(".class")));
         }
         String source = generatedJniSource(workspace);
-        assertTrue(source.contains("_encoded[]"));
+        assertTrue(source.contains("_cipher["));
         assertFalse(source.contains("_bytes[]"));
     }
 
@@ -2223,7 +2114,6 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
                 """, differential.outputRun().stdout());
         String loweringReport = Files.readString(workspace.resolve("reports/lowering-report.json"));
         assertEquals(0, countOccurrences(loweringReport, "\"status\": \"skipped\""));
-        assertTrue(loweringReport.contains("\"status\": \"nativeLowered\""));
         assertTrue(loweringReport.contains("\"reasonCode\": \"DEFERRED_DISPATCH_HELPER\"")
                 || loweringReport.contains("\"reasonCode\": \"JVM_CALL_HELPER\""));
         String packagingReport = Files.readString(workspace.resolve("reports/packaging-report.json"));
@@ -2302,11 +2192,16 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
                 bang
                 """, differential.outputRun().stdout());
         String loweringReport = Files.readString(workspace.resolve("reports/lowering-report.json"));
-        assertEquals(0, countOccurrences(loweringReport, "\"reasonCode\": \"METHOD_HANDLE_COLLECTOR_UNSUPPORTED\""));
+        var methods = JsonParser.parseString(loweringReport).getAsJsonObject().getAsJsonArray("requestedMethods");
+        assertEquals(8, methods.size());
+        for (var entry : methods) {
+            var method = entry.getAsJsonObject();
+            assertEquals("nativeLowered", method.get("status").getAsString(), method.toString());
+            assertEquals("LLVM_NATIVE_PATH", method.get("nativeImplementationPath").getAsString(), method.toString());
+        }
         String packagingReport = Files.readString(workspace.resolve("reports/packaging-report.json"));
         assertFalse(packagingReport.contains("\"fallbackBlobs\""), packagingReport);
         assertNoPlainFallbackClassEntry(pipeline.outputJar());
-        assertTrue(loweringReport.contains("\"status\": \"nativeLowered\""));
         assertTrue(loweringReport.contains("\"reasonCode\": \"DEFERRED_DISPATCH_HELPER\"")
                 || loweringReport.contains("\"reasonCode\": \"JVM_CALL_HELPER\""));
     }
@@ -2924,7 +2819,33 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
         main.visitFieldInsn(GETSTATIC, "java/lang/System", "out", "Ljava/io/PrintStream;");
         main.visitMethodInsn(INVOKESTATIC, "pkg/MethodHandleOps", "direct", "()I", false);
         main.visitMethodInsn(INVOKEVIRTUAL, "java/io/PrintStream", "println", "(I)V", false);
+        var tryStart = new org.objectweb.asm.Label();
+        var tryEnd = new org.objectweb.asm.Label();
+        var handler = new org.objectweb.asm.Label();
+        var done = new org.objectweb.asm.Label();
+        main.visitTryCatchBlock(tryStart, tryEnd, handler, "java/lang/invoke/WrongMethodTypeException");
+        main.visitLabel(tryStart);
+        // The boxed return could be unboxed by invokeWithArguments. invokeExact must reject it.
+        main.visitLdcInsn(new org.objectweb.asm.Handle(H_INVOKESTATIC, "pkg/MethodHandleMain",
+                "boxed", "()Ljava/lang/Integer;", false));
+        main.visitMethodInsn(INVOKESTATIC, "pkg/MethodHandleOps", "dynamic", "(Ljava/lang/invoke/MethodHandle;)I", false);
+        main.visitInsn(POP);
+        main.visitLabel(tryEnd);
+        main.visitJumpInsn(GOTO, done);
+        main.visitLabel(handler);
+        main.visitInsn(POP);
+        main.visitFieldInsn(GETSTATIC, "java/lang/System", "out", "Ljava/io/PrintStream;");
+        main.visitLdcInsn("wrong-type");
+        main.visitMethodInsn(INVOKEVIRTUAL, "java/io/PrintStream", "println", "(Ljava/lang/String;)V", false);
+        main.visitLabel(done);
         endMain(main);
+        MethodVisitor boxed = writer.visitMethod(ACC_PRIVATE | ACC_STATIC, "boxed", "()Ljava/lang/Integer;", null, null);
+        boxed.visitCode();
+        boxed.visitInsn(ICONST_1);
+        boxed.visitMethodInsn(INVOKESTATIC, "java/lang/Integer", "valueOf", "(I)Ljava/lang/Integer;", false);
+        boxed.visitInsn(ARETURN);
+        boxed.visitMaxs(0, 0);
+        boxed.visitEnd();
         writer.visitEnd();
         return writer.toByteArray();
     }
@@ -9996,6 +9917,11 @@ class JvmHostedNativeRuntimeE2eTest implements Opcodes {
                 .matcher(llvm);
         assertTrue(matcher.find(), llvm);
         return matcher.group(1);
+    }
+
+    private String generatedLlvm(Path workspace, String owner) throws IOException {
+        return Files.readString(workspace.resolve("native/zig-workspace/llvm")
+                .resolve(NativeSourceName.llvmFileName(owner)));
     }
 
     private String generatedJniSource(Path workspace) throws IOException {

@@ -114,6 +114,7 @@ Bridge、synthetic、enum-generated 和 record-generated methods默认按普通�
 
 功能范围：
 
+- 无参 `RuntimeException` 和 `IllegalArgumentException` 使用 JVM 构造器，显式 `athrow` 保留原异常类型。
 - String、StringBuilder、ArrayList、HashMap、Arrays、Collections、Optional、Objects、Math。
 - `System.arraycopy`、`Object.getClass` 等 intrinsic/helper。
 - direct lowering / runtime helper / validated JVM dispatch / skipped policy。
@@ -181,7 +182,7 @@ Piped `Y`是正式自动化入口，非 TTY/CI不能绕过。`--validate`与`--d
 
 - exception/interface：`UNSUPPORTED_DEFAULT_INTERFACE_SUPER`、`UNSUPPORTED_JVM_EXCEPTION_FLOW`、`UNSUPPORTED_EXCEPTION_STATE_MERGE`、`UNSUPPORTED_MONITOR_FINALLY_INTERACTION`；
 - reflection/Unsafe：`REFLECTION_DYNAMIC_UNSUPPORTED`、`UNSAFE_RAW_MEMORY_UNSUPPORTED`、`VAR_HANDLE_DYNAMIC_UNSUPPORTED`；
-- MethodHandle/lambda：`METHOD_HANDLE_PERMUTE_UNSUPPORTED`、`METHOD_HANDLE_FILTER_UNSUPPORTED`、`METHOD_HANDLE_FOLD_UNSUPPORTED`、`METHOD_HANDLE_COLLECTOR_UNSUPPORTED`、`ALT_METAFACTORY_UNSUPPORTED`；
+- MethodHandle/lambda：`METHOD_HANDLE_CHAIN_UNSUPPORTED`、`ALT_METAFACTORY_UNSUPPORTED`；
 - JVM/JDK boundaries：`JVM_HELPER_UNSUPPORTED`、`THREAD_HELPER_UNSUPPORTED`、`WAIT_NOTIFY_UNSUPPORTED`；
 - toolchain：`ZIG_TARGET_UNBUILDABLE`。
 

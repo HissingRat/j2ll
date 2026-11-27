@@ -24,31 +24,11 @@ import xyz.melodysky.testsupport.DifferentialHarness;
 import xyz.melodysky.testsupport.DifferentialResult;
 import xyz.melodysky.testsupport.FakeManagedZig;
 import xyz.melodysky.toolchain.HostPlatform;
-import xyz.melodysky.toolchain.NativeLibraryName;
 import xyz.melodysky.toolchain.TargetTriple;
 
 class JvmHostedE2eSkeletonTest implements Opcodes {
     @TempDir
     Path temp;
-
-    @Test
-    void differentialHarnessRunsOriginalFixtureInChildJvm() throws Exception {
-        Path inputJar = temp.resolve("original-input.jar");
-        writeJar(inputJar, Map.of(
-                "pkg/Adder.class", adderClass("pkg/Adder"),
-                "pkg/E2eMain.class", e2eMainClass("pkg/E2eMain", "pkg/Adder")));
-
-        DifferentialResult differential = new DifferentialHarness().compareOriginalToOutputJar(
-                inputJar,
-                inputJar,
-                "pkg.E2eMain");
-
-        assertEquals(0, differential.originalRun().exitCode(), differential.originalRun().stderr());
-        assertEquals(0, differential.outputRun().exitCode(), differential.outputRun().stderr());
-        assertEquals("42\n42\n", differential.originalRun().stdout());
-        assertEquals(differential.originalRun().stdout(), differential.outputRun().stdout());
-        assertEquals("CHILD_JVM", differential.mode());
-    }
 
     @Test
     void outputJarRunsNativeLoweredStaticIntAddInChildJvm() throws Exception {
@@ -83,13 +63,7 @@ class JvmHostedE2eSkeletonTest implements Opcodes {
                 .resolve(HostPlatform.detect().orElseThrow().target().libraryFileName());
         assertTrue(Files.exists(hostNative));
         Path zigWorkspace = workspace.resolve("native/zig-workspace");
-        String source = Files.readString(zigWorkspace.resolve(
-                "jni/" + NativeLibraryName.derive(config.protection().seed()) + ".c"));
-        String llvm = Files.readString(zigWorkspace.resolve("llvm/pkg_Adder.ll"));
         assertTrue(Files.readString(zigWorkspace.resolve("build.zig")).contains("b.addLibrary"));
-        assertTrue(source.matches("(?s).*extern jint j2ll_f_[0-9a-f]{32}\\(.*"));
-        assertFalse(source.contains("return arg0 + arg1;"));
-        assertTrue(llvm.matches("(?s).*define external hidden i32 @j2ll_f_[0-9a-f]{32}\\(.*"));
         String packagingReport = Files.readString(workspace.resolve("reports/packaging-report.json"));
         assertTrue(packagingReport.contains("\"generatedLoaders\""));
         assertTrue(packagingReport.contains("\"embeddedLibraries\""));

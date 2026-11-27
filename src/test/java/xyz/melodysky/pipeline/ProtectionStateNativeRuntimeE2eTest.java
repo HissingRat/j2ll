@@ -1,5 +1,6 @@
 package xyz.melodysky.pipeline;
 
+import static xyz.melodysky.testsupport.NativeArtifactAssertions.assertLoaderExports;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -32,7 +33,6 @@ import xyz.melodysky.toolchain.NativeLibraryName;
 import xyz.melodysky.toolchain.TargetTriple;
 import xyz.melodysky.toolchain.symbols.NativeBinaryPrivacyInspector;
 import xyz.melodysky.toolchain.symbols.NativeSymbolInspector;
-import xyz.melodysky.toolchain.symbols.SymbolVisibilityPlanner;
 
 class ProtectionStateNativeRuntimeE2eTest implements Opcodes {
     @TempDir
@@ -193,13 +193,7 @@ class ProtectionStateNativeRuntimeE2eTest implements Opcodes {
         List<String> exports = new NativeSymbolInspector().exportedSymbols(
                 HostPlatform.detect().orElseThrow().target(),
                 nativeLibrary);
-        assertEquals(
-                new SymbolVisibilityPlanner().loaderExports(
-                                HostPlatform.detect().orElseThrow().target())
-                        .symbols().stream()
-                        .map(symbol -> symbol.name())
-                        .toList(),
-                exports);
+        assertLoaderExports(HostPlatform.detect().orElseThrow().target(), exports);
         byte[] nativeBytes = Files.readAllBytes(nativeLibrary);
         for (String sensitive : List.of(
                 "pkg/NativeState",

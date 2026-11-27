@@ -103,7 +103,7 @@ fingerprint 做了真实攻击者复验：
 | final library 中完整 descriptor 明文 | 0 / 27 |
 | final library 中 native implementation symbol 明文 | 0 / 57 |
 | Windows/Linux dynamic export | 仅 `JNI_OnLoad` |
-| macOS 额外导出 | `__dso_handle`、`_mh_dylib_header` |
+| macOS 额外导出 | 允许链接器生成 `__dso_handle`、`_mh_dylib_header`。两者均可省略，`JNI_OnLoad` 必须存在。 |
 | 旧统一 encoded directory | 0 |
 | 动态 `RegisterNatives` 捕获 | 10 owners / 57 bindings |
 | 相同 wrapper RVA | 0 / 57 |

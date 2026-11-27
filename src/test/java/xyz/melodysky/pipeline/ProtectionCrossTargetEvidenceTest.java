@@ -1,5 +1,6 @@
 package xyz.melodysky.pipeline;
 
+import static xyz.melodysky.testsupport.NativeArtifactAssertions.assertLoaderExports;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -23,7 +24,6 @@ import xyz.melodysky.toolchain.NativeLibraryName;
 import xyz.melodysky.toolchain.TargetTriple;
 import xyz.melodysky.toolchain.symbols.NativeBinaryPrivacyInspector;
 import xyz.melodysky.toolchain.symbols.NativeSymbolInspector;
-import xyz.melodysky.toolchain.symbols.SymbolVisibilityPlanner;
 
 class ProtectionCrossTargetEvidenceTest {
     private static final List<String> PASS_ROWS = List.of(
@@ -269,12 +269,7 @@ class ProtectionCrossTargetEvidenceTest {
             Path library = workspace.resolve("native").resolve(target.libraryFileName());
             assertTrue(Files.isRegularFile(library), target.directoryName());
             assertTrue(Files.size(library) > 0, target.directoryName());
-            assertEquals(
-                    new SymbolVisibilityPlanner().loaderExports(target).symbols().stream()
-                            .map(symbol -> symbol.name())
-                            .toList(),
-                    inspector.exportedSymbols(target, library),
-                    target.directoryName());
+            assertLoaderExports(target, inspector.exportedSymbols(target, library));
             byte[] binary = Files.readAllBytes(library);
             for (String sensitive : SENSITIVE_IDENTITIES) {
                 assertPlaintextAbsent(binary, sensitive, target);

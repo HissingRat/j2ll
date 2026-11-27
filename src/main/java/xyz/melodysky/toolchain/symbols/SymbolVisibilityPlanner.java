@@ -10,11 +10,12 @@ public final class SymbolVisibilityPlanner {
     }
 
     public ExportList loaderExports(TargetTriple target) {
-        ArrayList<ExportedSymbol> exports = new ArrayList<>(defaultLoaderExports().symbols());
+        ExportList required = defaultLoaderExports();
+        ArrayList<ExportedSymbol> exports = new ArrayList<>(required.symbols());
         if (target == TargetTriple.MACOS_X64 || target == TargetTriple.MACOS_ARM64) {
             exports.add(new ExportedSymbol("__dso_handle"));
             exports.add(new ExportedSymbol("_mh_dylib_header"));
         }
-        return new ExportList(exports);
+        return new ExportList(exports, required.symbols());
     }
 }

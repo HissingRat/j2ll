@@ -44,6 +44,7 @@ import xyz.melodysky.frontend.cfg.ExceptionRegion;
 import xyz.melodysky.frontend.cfg.MethodCfgResult;
 import xyz.melodysky.frontend.classfile.ParsedField;
 import xyz.melodysky.frontend.classfile.ParsedMethod;
+import xyz.melodysky.frontend.classfile.ParsedProgram;
 import xyz.melodysky.ir.model.IrBlock;
 import xyz.melodysky.ir.model.IrExceptionEdge;
 import xyz.melodysky.ir.model.IrExceptionSite;
@@ -77,6 +78,7 @@ import xyz.melodysky.runtime.unsafe.UnsafePolicy;
 public final class BytecodeToSsaLowerer implements Opcodes {
     private final JdkIntrinsicRegistry jdkIntrinsics = JdkIntrinsicRegistry.defaultRegistry();
     private final RuntimeHelperCatalog runtimeHelpers = RuntimeHelperCatalog.defaultCatalog();
+    private final MethodHandleInvocationLowering methodHandleInvocation = new MethodHandleInvocationLowering(runtimeHelpers);
     private final StringConcatFactoryBootstrap stringConcatFactory = new StringConcatFactoryBootstrap();
     private final LambdaMetafactoryBootstrap lambdaMetafactory = new LambdaMetafactoryBootstrap();
     private final UnsafePolicy unsafePolicy = new UnsafePolicy();
@@ -85,23 +87,28 @@ public final class BytecodeToSsaLowerer implements Opcodes {
     private final BytecodeExceptionSemantics bytecodeExceptionSemantics =
             new BytecodeExceptionSemantics();
     private final RuntimeTokenMapper runtimeTokens;
+    private final ImmediateStaticHandleLowering immediateHandles;
     private final java.util.Optional<DevirtualizationPlan> devirtualizationPlan;
 
     public BytecodeToSsaLowerer(RuntimeTokenMapper runtimeTokens) {
-        this(runtimeTokens, java.util.Optional.empty());
+        this(runtimeTokens, java.util.Optional.empty(), new ParsedProgram(List.of()));
     }
 
     public BytecodeToSsaLowerer(
             RuntimeTokenMapper runtimeTokens,
             DevirtualizationPlan devirtualizationPlan) {
-        this(runtimeTokens, java.util.Optional.of(java.util.Objects.requireNonNull(
-                devirtualizationPlan,
-                "devirtualizationPlan")));
+        this(runtimeTokens, devirtualizationPlan, new ParsedProgram(List.of()));
+    }
+
+    public BytecodeToSsaLowerer(
+            RuntimeTokenMapper runtimeTokens, DevirtualizationPlan devirtualizationPlan, ParsedProgram program) {
+        this(runtimeTokens, java.util.Optional.of(devirtualizationPlan), program);
     }
 
     private BytecodeToSsaLowerer(
             RuntimeTokenMapper runtimeTokens,
-            java.util.Optional<DevirtualizationPlan> devirtualizationPlan) {
+            java.util.Optional<DevirtualizationPlan> devirtualizationPlan, ParsedProgram program) {
+        this.immediateHandles = new ImmediateStaticHandleLowering(program);
         this.runtimeTokens = java.util.Objects.requireNonNull(
                 runtimeTokens,
                 "runtimeTokens");
@@ -484,7 +491,15 @@ public final class BytecodeToSsaLowerer implements Opcodes {
         } else if (instruction instanceof IntInsnNode intInsn && (opcode == BIPUSH || opcode == SIPUSH)) {
             pushConst(intInsn.operand, values, stack, instructions);
         } else if (instruction instanceof LdcInsnNode ldc) {
-            pushLdc(ldc.cst, method, values, stack, instructions, diagnostics);
+            var immediateHandle = immediateHandles.target(method.owner(), ldc);
+            if (immediateHandle.isPresent()) {
+                stack.push(ImmediateStaticHandleLowering.resolve(immediateHandle.orElseThrow(), values, instructions));
+            } else if (ldc.cst instanceof Type type && type.getSort() == Type.METHOD
+                    && MethodTypeArgumentLowering.supports(ldc, type)) {
+                stack.push(MethodTypeArgumentLowering.emit(type, values, instructions));
+            } else {
+                pushLdc(ldc.cst, method, values, stack, instructions, diagnostics);
+            }
         } else if (instruction instanceof VarInsnNode varInsn && SsaOpcodeSemantics.isLoad(opcode)) {
             stack.push(locals.get(varInsn.var));
         } else if (instruction instanceof VarInsnNode varInsn && SsaOpcodeSemantics.isStore(opcode)) {
@@ -1019,9 +1034,24 @@ public final class BytecodeToSsaLowerer implements Opcodes {
                     methodKey);
             return true;
         }
+        var immediateHandle = immediateHandles.target(currentMethod.owner(), methodInsn.getPrevious());
+        if (immediateHandle.isPresent()) {
+            Handle handle = immediateHandle.orElseThrow();
+            appendOrdinaryCall(IrOpcode.CALL_STATIC, List.of(), returnType, values, stack, instructions,
+                    handle.getOwner() + "#" + handle.getName() + "!" + handle.getDesc());
+            return true;
+        }
         java.util.Optional<MethodHandleConstant> constant = methodHandleConstant(operands.get(0), instructions);
         if (constant.isEmpty()) {
-            appendMethodHandleInvokeWithArguments(methodInsn.desc, operands, returnType, values, stack, instructions);
+            Type signature = Type.getMethodType(methodInsn.desc);
+            if (!MethodHandleInvocationLowering.supports(signature)) {
+                addUnsupportedDiagnostic(currentMethod, methodKey,
+                        "signature-polymorphic invocation is outside the validated descriptor matrix",
+                        LoweringDiagnostics.METHOD_HANDLE_CHAIN_UNSUPPORTED, diagnostics);
+                appendOrdinaryCall(IrOpcode.CALL_VIRTUAL, operands, returnType, values, stack, instructions, methodKey);
+                return true;
+            }
+            methodHandleInvocation.emit(methodInsn.name, signature, operands, returnType, values, stack, instructions);
             return true;
         }
         MethodHandleConstant handle = constant.orElseThrow();
@@ -1034,104 +1064,6 @@ public final class BytecodeToSsaLowerer implements Opcodes {
                 instructions,
                 handle.owner() + "#" + handle.name() + "!" + handle.descriptor());
         return true;
-    }
-
-    private void appendMethodHandleInvokeWithArguments(
-            String invokeDescriptor,
-            List<IrValue> operands,
-            IrType returnType,
-            ValueFactory values,
-            StackState stack,
-            List<IrInstruction> instructions) {
-        Type[] argumentTypes = Type.getArgumentTypes(invokeDescriptor);
-        List<IrValue> arguments = operands.subList(1, operands.size());
-        if (argumentTypes.length != arguments.size()) {
-            appendOrdinaryCall(
-                    IrOpcode.CALL_VIRTUAL,
-                    operands,
-                    returnType,
-                    values,
-                    stack,
-                    instructions,
-                    "java/lang/invoke/MethodHandle#invokeWithArguments!([Ljava/lang/Object;)Ljava/lang/Object;");
-            return;
-        }
-        IrValue count = values.next(IrType.I32);
-        instructions.add(IrInstruction.constInt(count, arguments.size()));
-        IrValue boxedArguments = values.next(IrType.REFERENCE);
-        instructions.add(IrInstruction.operation(
-                java.util.Optional.of(boxedArguments),
-                IrOpcode.NEW_ARRAY,
-                List.of(count),
-                "referenceArray:java/lang/Object"));
-        for (int index = 0; index < arguments.size(); index++) {
-            IrValue boxed = boxMethodHandleArgument(arguments.get(index), argumentTypes[index], values, instructions);
-            IrValue slot = values.next(IrType.I32);
-            instructions.add(IrInstruction.constInt(slot, index));
-            instructions.add(IrInstruction.operation(
-                    java.util.Optional.empty(),
-                    IrOpcode.ARRAY_STORE_REF,
-                    List.of(boxedArguments, slot, boxed),
-                    "reference"));
-        }
-        IrValue rawResult = returnType == IrType.VOID ? null : values.next(IrType.REFERENCE);
-        instructions.add(IrInstruction.call(
-                java.util.Optional.ofNullable(rawResult),
-                IrOpcode.CALL_VIRTUAL,
-                List.of(operands.get(0), boxedArguments),
-                "java/lang/invoke/MethodHandle#invokeWithArguments!([Ljava/lang/Object;)Ljava/lang/Object;"));
-        if (returnType == IrType.VOID) {
-            return;
-        }
-        IrValue finalResult = unboxMethodHandleResult(rawResult, Type.getReturnType(invokeDescriptor), returnType, values, instructions);
-        stack.push(finalResult);
-    }
-
-    private IrValue boxMethodHandleArgument(
-            IrValue argument,
-            Type argumentType,
-            ValueFactory values,
-            List<IrInstruction> instructions) {
-        if (argument.type() == IrType.REFERENCE) {
-            return argument;
-        }
-        xyz.melodysky.runtime.RuntimeHelperKind helperKind = switch (argumentType.getSort()) {
-            case Type.BOOLEAN -> xyz.melodysky.runtime.RuntimeHelperKind.BOOLEAN_VALUE_OF;
-            case Type.LONG -> xyz.melodysky.runtime.RuntimeHelperKind.LONG_VALUE_OF;
-            case Type.DOUBLE -> xyz.melodysky.runtime.RuntimeHelperKind.DOUBLE_VALUE_OF;
-            default -> xyz.melodysky.runtime.RuntimeHelperKind.INTEGER_VALUE_OF;
-        };
-        IrValue boxed = values.next(IrType.REFERENCE);
-        instructions.add(IrInstruction.call(
-                java.util.Optional.of(boxed),
-                IrOpcode.CALL_RUNTIME_HELPER,
-                List.of(argument),
-                runtimeHelperSymbol(helperKind)));
-        return boxed;
-    }
-
-    private IrValue unboxMethodHandleResult(
-            IrValue rawResult,
-            Type resultType,
-            IrType returnType,
-            ValueFactory values,
-            List<IrInstruction> instructions) {
-        if (returnType == IrType.REFERENCE) {
-            return rawResult;
-        }
-        xyz.melodysky.runtime.RuntimeHelperKind helperKind = switch (resultType.getSort()) {
-            case Type.BOOLEAN -> xyz.melodysky.runtime.RuntimeHelperKind.BOOLEAN_BOOLEAN_VALUE;
-            case Type.LONG -> xyz.melodysky.runtime.RuntimeHelperKind.LONG_LONG_VALUE;
-            case Type.DOUBLE -> xyz.melodysky.runtime.RuntimeHelperKind.DOUBLE_DOUBLE_VALUE;
-            default -> xyz.melodysky.runtime.RuntimeHelperKind.INTEGER_INT_VALUE;
-        };
-        IrValue unboxed = values.next(returnType);
-        instructions.add(IrInstruction.call(
-                java.util.Optional.of(unboxed),
-                IrOpcode.CALL_RUNTIME_HELPER,
-                List.of(rawResult),
-                runtimeHelperSymbol(helperKind)));
-        return unboxed;
     }
 
     private boolean lowerUnsafeCall(

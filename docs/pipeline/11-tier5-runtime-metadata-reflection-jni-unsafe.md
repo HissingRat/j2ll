@@ -36,7 +36,8 @@
 ## MethodHandle / ConstantDynamic
 
 - `LambdaMetafactoryBootstrap` 支持 `metafactory` 和 `altMetafactory` common flags：serializable、marker interfaces、bridge method descriptors。当前真实 runtime path 覆盖 `metafactory` common shape，经 `j2ll_rt_lambda_new` 调用 JVM `LambdaMetafactory` / `MethodHandle.invokeWithArguments` 生成 lambda object；unsupported `altMetafactory` two-capture serializable lambda 使完整 method `skipped`，不声明 native-side altMetafactory interpreter。
-- LDC MethodHandle + `MethodHandle.invokeExact` direct shape lower 为 direct call target，并进入 call graph reachability；当前 child JVM E2E 覆盖 direct static target。MethodHandle `bindTo` / `asType` / `dropArguments` / `permuteArguments` / `filterArguments` / `foldArguments` / collector-style common adapter chain 只有在 JVM `MethodHandle.invokeWithArguments` bridge 已完整接实后才是 `nativeLowered`；不复制 signature-polymorphic 字节码，也不假装存在 generic native MethodHandle interpreter。
+- Same-owner `H_INVOKESTATIC` 常量直接进入无参、descriptor 完全相同的 `invokeExact` 且主线已验证目标声明时，先在原 LDC 位置用 JVM lookup 解析，再执行 static call。单独返回或可逃逸的常量保留已有 symbolic IR 边界。
+- `Lookup.findStatic`、`MethodHandle.asType` 直接消费的 MethodType，以及 `permuteArguments` 前仅构建字面量 `int[]` 的形态，通过 JVM `MethodType.methodType` 物化。支持 primitive、Object、String、Class、boxed primitives、MethodType、MethodHandle 及其合法数组。动态调用通过 `exactInvoker` 或 `invoker` 绑定原 handle，再通过 boxed JNI bridge 调用，保留 `invokeExact` 的 WrongMethodTypeException。超出该 descriptor 范围或 JVM invoker slot 上限的 caller 整体 skipped。需要 `MethodHandles.lookup` 的 caller 保留 JVM frame。
 - `MethodHandles.privateLookupIn`、`Lookup.defineHiddenClass` 与 `Lookup.lookupClass` 的精确descriptor可通过tokenized JVM dispatch bridge执行；class bytes仍由业务method在运行时产生并交给JVM。该支持不会向唯一Loader加入hidden/generated class API，也不会在native/JAR中保存selected method bytecode副本。
 - `ConstantDynamic` 当前支持 `ConstantBootstraps.nullConstant` 的完整 helper-backed path；其他 bootstrap 使完整 method `skipped`。
 

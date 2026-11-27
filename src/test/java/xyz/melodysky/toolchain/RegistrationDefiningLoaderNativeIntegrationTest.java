@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -16,6 +15,7 @@ import java.util.TreeMap;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import org.junit.jupiter.api.Test;
+import xyz.melodysky.testsupport.ManagedZigTestSupport;
 import org.junit.jupiter.api.io.TempDir;
 import xyz.melodysky.packaging.MethodTableHidingPlanner;
 import xyz.melodysky.packaging.NativeLoaderClassGenerator;
@@ -34,7 +34,7 @@ final class RegistrationDefiningLoaderNativeIntegrationTest {
     @Test
     void inProgressOwnerClinitLoadsRegistersThenInvokesItsNativeHelper()
             throws Exception {
-        Path zigExecutable = realZigExecutable();
+        Path zigExecutable = ManagedZigTestSupport.realZigExecutable();
         assumeTrue(
                 zigExecutable != null && Files.isRegularFile(zigExecutable),
                 "set J2LL_REAL_ZIG to a Zig 0.15.2 executable");
@@ -224,31 +224,6 @@ final class RegistrationDefiningLoaderNativeIntegrationTest {
                 output.closeEntry();
             }
         }
-    }
-
-    private Path realZigExecutable() {
-        String configured = System.getProperty("j2ll.realZig");
-        if (configured == null || configured.isBlank()) {
-            configured = System.getenv("J2LL_REAL_ZIG");
-        }
-        if (configured != null && !configured.isBlank()) {
-            return Path.of(configured);
-        }
-        String path = System.getenv("PATH");
-        if (path == null || path.isBlank()) {
-            return null;
-        }
-        String executable = isWindows() ? "zig.exe" : "zig";
-        for (String directory : path.split(
-                java.util.regex.Pattern.quote(File.pathSeparator))) {
-            if (!directory.isBlank()) {
-                Path candidate = Path.of(directory).resolve(executable);
-                if (Files.isRegularFile(candidate)) {
-                    return candidate;
-                }
-            }
-        }
-        return null;
     }
 
     private boolean isWindows() {

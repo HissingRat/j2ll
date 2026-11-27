@@ -504,7 +504,7 @@ bytecode stack 到三地址 SSA 的 lowering。
 
 推荐类：
 
-- `BytecodeToSsaLowerer`：单 method lowering 入口。
+- `BytecodeToSsaLowerer`：单 method lowering 入口。`ImmediateStaticHandleLowering` 验证同类静态 handle 的声明和直接消费位置，`MethodTypeArgumentLowering` 物化经验证的 JVM descriptor，`MethodHandleInvocationLowering` 处理 exact/adapting invoker 和 boxing。
 - `SsaMethodBuilder`：构建一个 `IrMethod`。
 - `SsaConstructionContext`：当前 method lowering 上下文。
 - `FrameFactsBuilder`：构建 frame facts。

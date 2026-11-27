@@ -3,6 +3,7 @@ package xyz.melodysky.testsupport.corpus;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static xyz.melodysky.testsupport.corpus.CorpusReportAssertions.assertRequiredSuccessReports;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import com.google.gson.JsonObject;
@@ -305,12 +306,14 @@ class ReleaseSuiteRunnerTest implements Opcodes {
         String loweringReport = Files.readString(run.reportPaths().reports().get("lowering-report.json"));
         String packagingReport = Files.readString(run.reportPaths().reports().get("packaging-report.json"));
         assertTrue(loweringReport.contains("REFLECTION_METHOD_HELPER"));
-        assertTrue(loweringReport.contains("METHOD_HANDLE_CHAIN_UNSUPPORTED"));
+        JsonObject lowering = JsonParser.parseString(loweringReport).getAsJsonObject();
+        for (String method : List.of("pkg/MhOps#direct!()I", "pkg/MhOps#dynamic!(Ljava/lang/invoke/MethodHandle;)I")) {
+            JsonObject outcome = reportMethod(lowering, "requestedMethods", SelectorParts.parse(method), false);
+            assertEquals("nativeLowered", outcome.get("status").getAsString(), method);
+        }
         assertTrue(loweringReport.contains("LAMBDA_METAFACTORY_HELPER"));
         assertFalse(packagingReport.contains("\"fallbackBlobs\""), packagingReport);
-        assertSkippedMethodPreserved(
-                run,
-                "pkg/MhOps#dynamic!(Ljava/lang/invoke/MethodHandle;)I");
+        assertSkippedMethodPreserved(run, "pkg/MhOps#custom!(Ljava/lang/invoke/MethodHandle;Lpkg/MhOps;)I");
         assertSkippedMethodPreserved(
                 run,
                 "pkg/LambdaOps#alt!()Ljava/lang/Runnable;");
@@ -398,10 +401,6 @@ class ReleaseSuiteRunnerTest implements Opcodes {
         for (String reason : List.of(
                 "ALT_METAFACTORY_UNSUPPORTED",
                 "METHOD_HANDLE_CHAIN_UNSUPPORTED",
-                "METHOD_HANDLE_PERMUTE_UNSUPPORTED",
-                "METHOD_HANDLE_FILTER_UNSUPPORTED",
-                "METHOD_HANDLE_FOLD_UNSUPPORTED",
-                "METHOD_HANDLE_COLLECTOR_UNSUPPORTED",
                 "UNSAFE_RAW_MEMORY_UNSUPPORTED",
                 "VAR_HANDLE_DYNAMIC_UNSUPPORTED",
                 "WAIT_NOTIFY_UNSUPPORTED")) {
@@ -455,25 +454,6 @@ class ReleaseSuiteRunnerTest implements Opcodes {
         Path workspace = run.reportPaths().reports().values().iterator().next().getParent().getParent();
         var result = new ReleaseReadinessGate().evaluate(workspace, true);
         assertTrue(result.passed(), result.checks().toString());
-    }
-
-    private void assertRequiredSuccessReports(CorpusRunResult run) {
-        assertEquals(List.of(
-                "artifact-audit.json",
-                "diagnostics.json",
-                "index.json",
-                "known-blockers.json",
-                "lowering-report.json",
-                "opcode-support-matrix.json",
-                "packaging-report.json",
-                "protection-report.json",
-                "release-readiness.json",
-                "skipped-method-report.json",
-                "summary.json",
-                "summary.md",
-                "support-matrix.json",
-                "symbol-audit.json"), run.reportPaths().reports().keySet().stream().toList());
-        run.reportPaths().reports().forEach((name, path) -> assertTrue(Files.isRegularFile(path), name));
     }
 
     private CorpusCase minimalCase(String name, boolean protection) {
@@ -536,9 +516,8 @@ class ReleaseSuiteRunnerTest implements Opcodes {
 
     private CorpusCase artifactAuditFailureCase() {
         LinkedHashMap<String, byte[]> entries = new LinkedHashMap<>();
-        entries.put("pkg/LeakyBox.class", leakyBoxClass());
+        entries.put("pkg/LeakyBox.class", AsmFixtureBuilder.leakyBoxClass());
         entries.put("pkg/LeakyMain.class", leakyMainClass());
-        entries.put("leak.txt", "release-template-leak".getBytes(StandardCharsets.UTF_8));
         return new CorpusCase(
                 "artifact-audit-failure",
                 "artifact-audit-failure",
@@ -602,7 +581,7 @@ class ReleaseSuiteRunnerTest implements Opcodes {
                 "multi-release-service-module",
                 "packaging-preservation",
                 List.of("service-loader", "multi-release", "module-info"),
-                Map.of("baseClassesOnlyPreserveVersionedEntries", "expected"),
+                Map.of("baseClassesOnlyPreserveVersionedEntries", "expected", "MULTI_RELEASE_VERSIONED_CLASS", "expected"),
                 "pkg.MultiReleaseServiceMain",
                 multiReleaseServiceJarEntries(),
                 List.of(
@@ -631,11 +610,8 @@ class ReleaseSuiteRunnerTest implements Opcodes {
                         "REFLECTION_METHOD_HELPER", "expected",
                         "LAMBDA_METAFACTORY_HELPER", "expected",
                         "ALT_METAFACTORY_UNSUPPORTED", "expected",
-                        "METHOD_HANDLE_CHAIN_UNSUPPORTED", "expected",
-                        "METHOD_HANDLE_PERMUTE_UNSUPPORTED", "expected",
-                        "METHOD_HANDLE_FILTER_UNSUPPORTED", "expected",
-                        "METHOD_HANDLE_FOLD_UNSUPPORTED", "expected",
-                        "METHOD_HANDLE_COLLECTOR_UNSUPPORTED", "expected"),
+                        "DEFERRED_DISPATCH_HELPER", "expected",
+                        "METHOD_HANDLE_CHAIN_UNSUPPORTED", "expected"),
                 "pkg.DynamicMain",
                 entries,
                 List.of(
@@ -644,6 +620,7 @@ class ReleaseSuiteRunnerTest implements Opcodes {
                         "pkg/ReflectionOps#dynamicForName!(Ljava/lang/String;)V",
                         "pkg/MhOps#direct!()I",
                         "pkg/MhOps#dynamic!(Ljava/lang/invoke/MethodHandle;)I",
+                        "pkg/MhOps#custom!(Ljava/lang/invoke/MethodHandle;Lpkg/MhOps;)I",
                         "pkg/LambdaOps#staticReference!()Ljava/util/function/Supplier;",
                         "pkg/LambdaOps#alt!()Ljava/lang/Runnable;"),
                 true,
@@ -777,11 +754,12 @@ class ReleaseSuiteRunnerTest implements Opcodes {
                 "dynamic-varhandle-boundary",
                 "varhandle-boundary",
                 List.of("varhandle", "dynamic-shape", "skipped-method-preservation"),
-                Map.of("VAR_HANDLE_DYNAMIC_UNSUPPORTED", "expected"),
+                Map.of("VAR_HANDLE_DYNAMIC_UNSUPPORTED", "expected", "NATIVE_IMPLEMENTATION_UNAVAILABLE", "expected"),
                 "pkg.VarHandleBoundaryMain",
                 entries,
                 List.of(
                         "pkg/VarHandleOps#get!(Ljava/lang/invoke/VarHandle;Ljava/lang/Object;)Ljava/lang/Object;",
+                        "pkg/VarHandleOps#getAndAdd!(Ljava/lang/invoke/VarHandle;Ljava/lang/Object;I)I",
                         "pkg/VarHandleOps#set!(Ljava/lang/invoke/VarHandle;Ljava/lang/Object;Ljava/lang/Object;)V",
                         "pkg/VarHandleOps#compareAndSet!(Ljava/lang/invoke/VarHandle;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Z"),
                 true,
@@ -1054,23 +1032,7 @@ class ReleaseSuiteRunnerTest implements Opcodes {
         return writer.toByteArray();
     }
 
-    private byte[] leakyBoxClass() {
-        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
-        writer.visit(V17, ACC_PUBLIC | ACC_SUPER, "pkg/LeakyBox", null, "java/lang/Object", null);
-        writer.visitField(ACC_PRIVATE, "value", "Ljava/lang/String;", null, null).visitEnd();
-        MethodVisitor constructor = writer.visitMethod(ACC_PUBLIC, "<init>", "()V", null, null);
-        constructor.visitCode();
-        constructor.visitVarInsn(ALOAD, 0);
-        constructor.visitMethodInsn(INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false);
-        constructor.visitVarInsn(ALOAD, 0);
-        constructor.visitLdcInsn("release-template-leak");
-        constructor.visitFieldInsn(PUTFIELD, "pkg/LeakyBox", "value", "Ljava/lang/String;");
-        constructor.visitInsn(RETURN);
-        constructor.visitMaxs(0, 0);
-        constructor.visitEnd();
-        writer.visitEnd();
-        return writer.toByteArray();
-    }
+
 
     private byte[] waitNotifyBoundaryMainClass() {
         ClassWriter writer = mainClass("pkg/WaitNotifyBoundaryMain");

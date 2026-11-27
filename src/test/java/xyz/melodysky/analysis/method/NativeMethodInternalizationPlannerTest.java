@@ -70,6 +70,20 @@ class NativeMethodInternalizationPlannerTest {
     }
 
     @Test
+    void keepsJvmFrameForCallerSensitiveLookup() {
+        ParsedProgram program = staticCrossOwnerProgram();
+        var target = implementation(method(program, TARGET_KEY), NativeImplementationPath.LLVM_NATIVE_PATH,
+                List.of(), List.of("java/lang/invoke/MethodHandles#lookup!()Ljava/lang/invoke/MethodHandles$Lookup;"), List.of());
+        var caller = implementation(method(program, CALLER_KEY), NativeImplementationPath.LLVM_NATIVE_PATH,
+                List.of(), List.of(TARGET_KEY), List.of());
+        var plan = new NativeMethodInternalizationPlanner().plan(true, WholeProgramAnalysisScope.DECLARED_CLOSED_WORLD,
+                program, hierarchy(program), exactCall(CALLER_KEY, InvokeKind.STATIC, TARGET_KEY), noReflection(),
+                Set.of(), new NativeImplementationPlan(List.of(target, caller)));
+        assertRejected(plan.decisionFor(TARGET_KEY).orElseThrow(),
+                NativeMethodInternalizationReason.METHOD_INTERNALIZATION_CALLER_SENSITIVE_LOOKUP);
+    }
+
+    @Test
     void approvesPrivateStaticMethodCalledBySameOwnerLlvmMethod() {
         String owner = "fixture/PrivateOwner";
         String targetKey = owner + "#target!()I";

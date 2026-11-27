@@ -777,7 +777,7 @@ class MethodInternalizationNativeRuntimeE2eTest
             throws IOException {
         try (var paths = Files.walk(
                 workspace.resolve(
-                        "native/zig-workspace"))) {
+                        "native/zig-workspace/jni"))) {
             Path source = paths.filter(path ->
                             path.getFileName()
                                     .toString()

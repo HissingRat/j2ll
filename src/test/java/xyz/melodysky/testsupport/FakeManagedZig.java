@@ -106,13 +106,12 @@ public final class FakeManagedZig {
                     for include in manifest.get("includeDirectories", []):
                         includes.extend(["-I", include])
                     c_sources = [path_from_workspace(workspace, item) for item in manifest.get("cSources", [])]
-                    llvm_sources = [path_from_workspace(workspace, item) for item in manifest.get("llvmSources", [])]
                     for target in manifest.get("targets", []):
                         if not target.get("buildable", True):
                             continue
                         target_name = target["target"]
                         flags = shared_flag(target_name)
-                        if flags is None:
+                        if not target["currentHost"] or flags is None:
                             return fail("test-only managed Zig does not implement target output " + target_name)
                         output = output_from_prefix(workspace, target["output"])
                         output.parent.mkdir(parents=True, exist_ok=True)
@@ -120,24 +119,38 @@ public final class FakeManagedZig {
                         temp_root.mkdir(parents=True, exist_ok=True)
                         with tempfile.TemporaryDirectory(prefix="fake-zig-", dir=str(temp_root.resolve())) as tempdir:
                             objects = []
-                            evidence_root = workspace / "evidence" / "optimized-assembly" / target_name
-                            evidence_root.mkdir(parents=True, exist_ok=True)
+                            policies = {path_from_workspace(workspace, policy["source"]): policy
+                                        for policy in target["cSourceMachinePolicies"]}
                             assembly_sources = []
-                            for index, source in enumerate(c_sources):
-                                assembly = evidence_root / ("c-%d.s" % index)
-                                command = ["cc", "-std=gnu11", "-Os", "-S", "-g0", "-fPIC",
+                            retain_unwind = target["retainUnwindInfoEffective"]
+                            unwind_flags = (["-funwind-tables"] if retain_unwind else
+                                            ["-fno-unwind-tables", "-fno-asynchronous-unwind-tables"])
+                            for source in c_sources:
+                                policy = policies[source]
+                                assembly = workspace / policy["optimizedAssemblyEvidence"]
+                                assembly.parent.mkdir(parents=True, exist_ok=True)
+                                command = ["clang", "-std=gnu11", "-Os", "-S", "-g0", "-fPIC",
                                            "-DNDEBUG", "-fvisibility=hidden", "-ffunction-sections",
                                            "-fdata-sections"]
+                                command.extend(unwind_flags)
+                                command.extend(policy["machineOutlinerCFlags"])
                                 command.extend(includes)
                                 command.extend([str(source), "-o", str(assembly)])
                                 subprocess.check_call(command)
                                 assembly_sources.append(str(assembly))
-                            for index, llvm in enumerate(llvm_sources):
+                            for index, module in enumerate(manifest["llvmUnwindSources"]):
+                                path = (module["omissionPath"] if module["omissionSafe"] and not retain_unwind
+                                        else module["retainedPath"])
+                                llvm = path_from_workspace(workspace, path)
                                 obj = pathlib.Path(tempdir) / ("llvm_%d.o" % index)
-                                subprocess.check_call(["cc", "-c", "-fPIC", str(llvm), "-o", str(obj)])
+                                subprocess.check_call(["clang", "-c", "-fPIC", str(llvm), "-o", str(obj)])
                                 objects.append(str(obj))
-                            command = ["cc", "-fPIC", "-fvisibility=hidden"]
+                            command = ["clang", "-fPIC", "-fvisibility=hidden", "-nostartfiles"]
                             command.extend(includes)
+                            if target_name.startswith("macos-"):
+                                command.extend(["-Wl,-x", "-Wl,-install_name,@rpath/" + output.name])
+                            else:
+                                command.append("-Wl,--strip-all")
                             command.extend(flags)
                             command.extend(assembly_sources)
                             command.extend(objects)

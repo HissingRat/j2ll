@@ -511,9 +511,8 @@ class J2llCliTest implements Opcodes {
     void buildCommandReportsArtifactAuditFailureWithExitCodeSixAndNoFinalJar() throws Exception {
         Path inputJar = temp.resolve("cli-audit-fail.jar");
         writeJar(inputJar, Map.of(
-                "pkg/LeakyBox.class", leakyBoxClass(),
-                "pkg/LeakyMain.class", leakyMainClass(),
-                "leak.txt", "cli-template-leak".getBytes(StandardCharsets.UTF_8)));
+                "pkg/LeakyBox.class", AsmFixtureBuilder.leakyBoxClass(),
+                "pkg/LeakyMain.class", leakyMainClass()));
         Path config = temp.resolve("config-audit-fail.json");
         Files.writeString(config, configJson(inputJar, "[\"pkg/LeakyBox#<init>!()V\"]", targetJson()));
 
@@ -1134,30 +1133,7 @@ class J2llCliTest implements Opcodes {
         return writer.toByteArray();
     }
 
-    private byte[] leakyBoxClass() {
-        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
-        writer.visit(V17, ACC_PUBLIC | ACC_SUPER, "pkg/LeakyBox", null, "java/lang/Object", null);
-        writer.visitField(ACC_PRIVATE, "value", "Ljava/lang/String;", null, null).visitEnd();
-        MethodVisitor constructor = writer.visitMethod(ACC_PUBLIC, "<init>", "()V", null, null);
-        constructor.visitCode();
-        constructor.visitVarInsn(ALOAD, 0);
-        constructor.visitMethodInsn(INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false);
-        constructor.visitVarInsn(ALOAD, 0);
-        constructor.visitLdcInsn("cli-template-leak");
-        constructor.visitFieldInsn(PUTFIELD, "pkg/LeakyBox", "value", "Ljava/lang/String;");
-        constructor.visitInsn(RETURN);
-        constructor.visitMaxs(0, 0);
-        constructor.visitEnd();
-        MethodVisitor value = writer.visitMethod(ACC_PUBLIC, "value", "()Ljava/lang/String;", null, null);
-        value.visitCode();
-        value.visitVarInsn(ALOAD, 0);
-        value.visitFieldInsn(GETFIELD, "pkg/LeakyBox", "value", "Ljava/lang/String;");
-        value.visitInsn(ARETURN);
-        value.visitMaxs(0, 0);
-        value.visitEnd();
-        writer.visitEnd();
-        return writer.toByteArray();
-    }
+
 
     private byte[] leakyMainClass() {
         ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);

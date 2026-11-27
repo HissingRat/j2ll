@@ -616,6 +616,8 @@ final class GeneratedCFragmentTextObfuscatorTest {
                         clang.toString(),
                         "-std=gnu11",
                         "-Oz",
+                        "-fno-unwind-tables",
+                        "-fno-asynchronous-unwind-tables",
                         "-c",
                         source.toString(),
                         "-o",

@@ -55,10 +55,6 @@ class SupportMatrixWriterTest {
                 "UNSAFE_RAW_MEMORY_UNSUPPORTED",
                 "VAR_HANDLE_DYNAMIC_UNSUPPORTED",
                 "METHOD_HANDLE_CHAIN_UNSUPPORTED",
-                "METHOD_HANDLE_PERMUTE_UNSUPPORTED",
-                "METHOD_HANDLE_FILTER_UNSUPPORTED",
-                "METHOD_HANDLE_FOLD_UNSUPPORTED",
-                "METHOD_HANDLE_COLLECTOR_UNSUPPORTED",
                 "WAIT_NOTIFY_UNSUPPORTED")) {
             assertTrue(json.contains("\"reasonCode\": \"" + reasonCode + "\""), reasonCode);
         }

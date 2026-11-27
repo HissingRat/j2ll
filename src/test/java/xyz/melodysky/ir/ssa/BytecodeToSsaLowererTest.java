@@ -1094,14 +1094,14 @@ class BytecodeToSsaLowererTest {
     }
 
     @Test
-    void unsupportedClassInitializerFailurePathIsSkippedWithoutPartialIr() {
+    void throwingClassInitializerHasAnExceptionalCompletionPath() {
         var result = lower(
                 AsmFixtureBuilder.classWithThrowingClassInitializer("pkg/ClassInitFail"),
                 "<clinit>");
 
-        assertEquals(LoweringStatus.SKIPPED, result.status());
-        assertTrue(result.irMethod().isEmpty());
-        assertEquals(DiagnosticCode.JVM_HELPER_UNSUPPORTED.value(), result.reasonCode());
+        var method = result.irMethod().orElseThrow();
+        assertTrue(hasOpcode(method, IrOpcode.CLASS_INIT_FAILED));
+        assertTrue(method.blocks().stream().anyMatch(block -> block.terminator().kind() == IrTerminatorKind.THROW));
     }
 
     @Test
@@ -1534,6 +1534,10 @@ class BytecodeToSsaLowererTest {
                 .flatMap(block -> block.instructions().stream())
                 .anyMatch(instruction -> instruction.opcode() == IrOpcode.CALL_STATIC
                         && instruction.symbol().orElse("").equals("pkg/Handles#target!()I")));
+
+        var unsupported = lower(classBytes, "custom");
+        assertEquals(LoweringStatus.SKIPPED, unsupported.status());
+        assertEquals("METHOD_HANDLE_CHAIN_UNSUPPORTED", unsupported.reasonCode());
 
         ParsedMethod parsedMethod = parseMethod(classBytes, "dynamic");
         MethodCfgResult cfg = new MethodCfgBuilder().build(parsedMethod).artifact().orElseThrow();

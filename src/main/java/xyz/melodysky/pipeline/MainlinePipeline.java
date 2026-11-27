@@ -362,7 +362,7 @@ public final class MainlinePipeline {
         RuntimeTokenMapper runtimeTokens =
                 RuntimeTokenMapper.fromBytes(nativeTextBuildKey.bytes());
         BytecodeToSsaLowerer ssaLowerer =
-                new BytecodeToSsaLowerer(runtimeTokens, devirtualizationPlan);
+                new BytecodeToSsaLowerer(runtimeTokens, devirtualizationPlan, program);
         InitializerImplementationPlanner initializerPlanner =
                 new InitializerImplementationPlanner(runtimeTokens);
         boolean llvmNameObfuscationEnabled = config.protection().enabled()

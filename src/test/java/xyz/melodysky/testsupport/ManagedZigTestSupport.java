@@ -41,11 +41,10 @@ public final class ManagedZigTestSupport {
         if (home != null) {
             return zigExecutable(home);
         }
-        Path pathExecutable = zigOnPath();
-        if (pathExecutable != null || !autoProvisionEnabled()) {
-            return pathExecutable;
+        if (autoProvisionEnabled()) {
+            return zigExecutable(provisionedHome(cacheRoot(), offline()));
         }
-        return zigExecutable(provisionedHome(cacheRoot(), offline()));
+        return zigOnPath();
     }
 
     public static AutoCloseable useJ2llHome(Path home) {

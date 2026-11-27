@@ -25,6 +25,8 @@ public final class LoweringDiagnostics {
     public static final DiagnosticCode CALL_ANALYSIS_PLAN_MISMATCH =
             DiagnosticCode.of("CALL_ANALYSIS_PLAN_MISMATCH");
 
+    static final DiagnosticCode METHOD_HANDLE_CHAIN_UNSUPPORTED = DiagnosticCode.of("METHOD_HANDLE_CHAIN_UNSUPPORTED");
+
     private LoweringDiagnostics() {
     }
 }

@@ -9,7 +9,7 @@ public final class SymbolAudit {
                 .filter(symbol -> !allowlist.contains(symbol))
                 .sorted()
                 .toList();
-        List<String> missing = allowed.stream()
+        List<String> missing = allowlist.requiredSymbols().stream().map(ExportedSymbol::name)
                 .filter(symbol -> !actualExports.contains(symbol))
                 .sorted()
                 .toList();

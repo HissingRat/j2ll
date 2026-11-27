@@ -1,5 +1,6 @@
 package xyz.melodysky.protection;
 
+import static xyz.melodysky.testsupport.NativeArtifactAssertions.assertLoaderExports;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -7,7 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -45,7 +45,7 @@ import xyz.melodysky.protection.audit.DualBuildFingerprintAudit;
 import xyz.melodysky.protection.audit.DualBuildFingerprintResult;
 import xyz.melodysky.testsupport.AsmFixtureBuilder;
 import xyz.melodysky.toolchain.HostPlatform;
-import xyz.melodysky.toolchain.J2llHomeResolver;
+import xyz.melodysky.testsupport.ManagedZigTestSupport;
 import xyz.melodysky.toolchain.NativeBuildPlan;
 import xyz.melodysky.toolchain.NativeBuildPlanner;
 import xyz.melodysky.toolchain.NativeBuildProgressListener;
@@ -59,7 +59,6 @@ import xyz.melodysky.toolchain.ZigCommandRunner;
 import xyz.melodysky.toolchain.ZigNativeBuildResult;
 import xyz.melodysky.toolchain.ZigNativeLibraryBuilder;
 import xyz.melodysky.toolchain.nativetext.NativeTextBuildKey;
-import xyz.melodysky.toolchain.symbols.SymbolVisibilityPlanner;
 
 final class BuildProtectionRealZigDiversityIntegrationTest {
     private static final String OWNER = "sample/H4DiversityFixture";
@@ -73,7 +72,7 @@ final class BuildProtectionRealZigDiversityIntegrationTest {
     @Test
     void realZigSeparatesBuildIdentityAndReproducesExplicitIdentity()
             throws Exception {
-        Path zigExecutable = realZigExecutable();
+        Path zigExecutable = ManagedZigTestSupport.realZigExecutable();
         assumeTrue(
                 zigExecutable != null && Files.isRegularFile(zigExecutable),
                 "set J2LL_REAL_ZIG or -Dj2ll.realZig to Zig 0.15.2");
@@ -95,7 +94,7 @@ final class BuildProtectionRealZigDiversityIntegrationTest {
         BuildOutput first;
         BuildOutput repeated;
         BuildOutput changed;
-        try (AutoCloseable ignored = useJ2llHome(j2llHome)) {
+        try (AutoCloseable ignored = ManagedZigTestSupport.useJ2llHome(j2llHome)) {
             first = build(
                     temp.resolve("explicit-a-first"),
                     semantic,
@@ -151,16 +150,9 @@ final class BuildProtectionRealZigDiversityIntegrationTest {
         assertTrue(diverse.generatedCChanged());
         assertTrue(diverse.nativeChanged());
 
-        List<String> expectedExports = new SymbolVisibilityPlanner()
-                .loaderExports(host.target())
-                .symbols()
-                .stream()
-                .map(symbol -> symbol.name())
-                .toList();
-        assertEquals(expectedExports, first.exports());
-        assertEquals(expectedExports, repeated.exports());
-        assertEquals(expectedExports, changed.exports());
-        assertEquals(List.of("JNI_OnLoad"), expectedExports);
+        assertLoaderExports(host.target(), first.exports());
+        assertEquals(first.exports(), repeated.exports());
+        assertEquals(first.exports(), changed.exports());
     }
 
     private BuildOutput build(
@@ -420,52 +412,6 @@ final class BuildProtectionRealZigDiversityIntegrationTest {
     private String sha256(byte[] bytes) throws Exception {
         return HexFormat.of().formatHex(
                 MessageDigest.getInstance("SHA-256").digest(bytes));
-    }
-
-    private Path realZigExecutable() {
-        String configured = System.getProperty("j2ll.realZig");
-        if (configured == null || configured.isBlank()) {
-            configured = System.getenv("J2LL_REAL_ZIG");
-        }
-        if (configured != null && !configured.isBlank()) {
-            return Path.of(configured);
-        }
-        String path = System.getenv("PATH");
-        if (path == null || path.isBlank()) {
-            return null;
-        }
-        String executable = System.getProperty("os.name", "")
-                .toLowerCase(java.util.Locale.ROOT)
-                .contains("win")
-                ? "zig.exe"
-                : "zig";
-        for (String directory :
-                path.split(java.util.regex.Pattern.quote(File.pathSeparator))) {
-            if (directory.isBlank()) {
-                continue;
-            }
-            Path candidate = Path.of(directory).resolve(executable);
-            if (Files.isRegularFile(candidate)) {
-                return candidate;
-            }
-        }
-        return null;
-    }
-
-    private AutoCloseable useJ2llHome(Path home) {
-        String previous = System.getProperty(J2llHomeResolver.OVERRIDE_PROPERTY);
-        System.setProperty(
-                J2llHomeResolver.OVERRIDE_PROPERTY,
-                home.toString());
-        return () -> {
-            if (previous == null) {
-                System.clearProperty(J2llHomeResolver.OVERRIDE_PROPERTY);
-            } else {
-                System.setProperty(
-                        J2llHomeResolver.OVERRIDE_PROPERTY,
-                        previous);
-            }
-        };
     }
 
     private record SemanticFixture(

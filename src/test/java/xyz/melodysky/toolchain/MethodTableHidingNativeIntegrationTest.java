@@ -1,5 +1,6 @@
 package xyz.melodysky.toolchain;
 
+import static xyz.melodysky.testsupport.NativeArtifactAssertions.assertLoaderExports;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -49,7 +50,6 @@ import xyz.melodysky.packaging.RuntimeLoaderPlan;
 import xyz.melodysky.testsupport.FakeManagedZig;
 import xyz.melodysky.toolchain.nativetext.NativeTextBuildKey;
 import xyz.melodysky.toolchain.symbols.NativeBinaryPrivacyInspector;
-import xyz.melodysky.toolchain.symbols.SymbolVisibilityPlanner;
 
 final class MethodTableHidingNativeIntegrationTest {
     private static final String OWNER_ALPHA = "sensitive/mth/OwnerAlpha_91e8b5fd67a249f4";
@@ -289,11 +289,7 @@ final class MethodTableHidingNativeIntegrationTest {
         NativeLibraryArtifact artifact = result.artifactFor(host.target()).orElseThrow();
         String source = Files.readString(result.wrapperSourcePath());
         assertGeneratedSourceMatchesPlan(source, fixture, hidingPlan);
-        assertEquals(
-                new SymbolVisibilityPlanner().loaderExports(host.target()).symbols().stream()
-                        .map(symbol -> symbol.name())
-                        .toList(),
-                artifact.exportedSymbols());
+        assertLoaderExports(host.target(), artifact.exportedSymbols());
         fixture.registrationPlan().entries().forEach(entry ->
                 assertFalse(artifact.exportedSymbols().contains(entry.nativeSymbol())));
 

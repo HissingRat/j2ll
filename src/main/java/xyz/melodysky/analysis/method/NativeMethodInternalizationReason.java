@@ -43,6 +43,8 @@ public enum NativeMethodInternalizationReason {
             "virtual dispatch can reach another in-scope implementation"),
     METHOD_INTERNALIZATION_INVOKE_KIND_UNSUPPORTED(
             "the observed invocation kind cannot use an internal native entry"),
+    METHOD_INTERNALIZATION_CALLER_SENSITIVE_LOOKUP(
+            "MethodHandles.lookup requires the original JVM caller frame"),
     METHOD_INTERNALIZATION_METHOD_HANDLE_REFERENCE(
             "a method handle or bootstrap constant references the method"),
     METHOD_INTERNALIZATION_REFLECTION_OBSERVER(

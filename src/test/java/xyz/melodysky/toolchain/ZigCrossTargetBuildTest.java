@@ -1,5 +1,6 @@
 package xyz.melodysky.toolchain;
 
+import static xyz.melodysky.testsupport.NativeArtifactAssertions.assertLoaderExports;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -26,7 +27,6 @@ import xyz.melodysky.toolchain.symbols.NativeBinaryPrivacyInspector;
 import xyz.melodysky.toolchain.symbols.NativeSymbolInspector;
 import xyz.melodysky.toolchain.symbols.NativeUnwindSectionInspection;
 import xyz.melodysky.toolchain.symbols.NativeUnwindSectionInspector;
-import xyz.melodysky.toolchain.symbols.SymbolVisibilityPlanner;
 
 class ZigCrossTargetBuildTest {
     @TempDir
@@ -297,12 +297,7 @@ class ZigCrossTargetBuildTest {
                 assertEncodedTextAbsent(binary, forbidden, unit.target());
             }
             List<String> exports = inspector.exportedSymbols(unit.target(), unit.outputPath());
-            assertEquals(
-                    new SymbolVisibilityPlanner().loaderExports(unit.target()).symbols().stream()
-                            .map(symbol -> symbol.name())
-                            .toList(),
-                    exports,
-                    unit.target().directoryName());
+            assertLoaderExports(unit.target(), exports);
             assertFalse(exports.contains("j2ll_hidden_c"), unit.target().directoryName());
             assertFalse(exports.contains("j2ll_hidden_llvm"), unit.target().directoryName());
             assertFalse(exports.contains("j2ll_register"), unit.target().directoryName());
