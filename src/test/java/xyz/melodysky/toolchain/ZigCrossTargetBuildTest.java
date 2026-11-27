@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -18,6 +17,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import xyz.melodysky.testsupport.ManagedZigTestSupport;
 import xyz.melodysky.toolchain.nativetext.GeneratedCFragmentTextObfuscator;
 import xyz.melodysky.toolchain.nativetext.GeneratedNativeHardeningAudit;
 import xyz.melodysky.toolchain.nativetext.NativeTextCEmitter;
@@ -34,9 +34,9 @@ class ZigCrossTargetBuildTest {
 
     @Test
     void realManagedZigBuildsAndInspectsAllSixTargetsInOneInvocation() throws Exception {
-        Path zigExecutable = realZigExecutable();
+        Path zigExecutable = ManagedZigTestSupport.realZigExecutable();
         assumeTrue(zigExecutable != null && Files.isRegularFile(zigExecutable),
-                "set -Dj2ll.realZig=<zig 0.15.2 executable> to run the real cross-target build");
+                "set -Dj2ll.realZig=<zig 0.15.2 executable> or run realZigTest");
         ZigCommandResult version = ZigCommandRunner.process().run(
                 List.of(zigExecutable.toString(), "version"),
                 zigExecutable.getParent(),
@@ -438,29 +438,4 @@ class ZigCrossTargetBuildTest {
                 target.directoryName() + " UTF-16LE plaintext: " + forbidden);
     }
 
-    private Path realZigExecutable() {
-        String configured = System.getProperty("j2ll.realZig");
-        if (configured == null || configured.isBlank()) {
-            configured = System.getenv("J2LL_REAL_ZIG");
-        }
-        if (configured != null && !configured.isBlank()) {
-            return Path.of(configured);
-        }
-        String path = System.getenv("PATH");
-        if (path == null || path.isBlank()) {
-            return null;
-        }
-        String executable = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT)
-                .contains("win") ? "zig.exe" : "zig";
-        for (String directory : path.split(java.util.regex.Pattern.quote(File.pathSeparator))) {
-            if (directory.isBlank()) {
-                continue;
-            }
-            Path candidate = Path.of(directory).resolve(executable);
-            if (Files.isRegularFile(candidate)) {
-                return candidate;
-            }
-        }
-        return null;
-    }
 }

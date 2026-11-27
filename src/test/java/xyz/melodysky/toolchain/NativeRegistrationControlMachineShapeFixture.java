@@ -3,14 +3,12 @@ package xyz.melodysky.toolchain;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Pattern;
+import xyz.melodysky.testsupport.ManagedZigTestSupport;
 
 final class NativeRegistrationControlMachineShapeFixture {
     private final Path temp;
@@ -20,10 +18,10 @@ final class NativeRegistrationControlMachineShapeFixture {
     }
 
     Path realManagedZig() throws Exception {
-        Path zig = locateRealZig();
+        Path zig = ManagedZigTestSupport.realZigExecutable();
         assumeTrue(
                 zig != null && Files.isRegularFile(zig),
-                "set -Dj2ll.realZig=<zig 0.15.2 executable> to run the registration machine-shape test");
+                "set -Dj2ll.realZig=<zig 0.15.2 executable> or run realZigTest");
         ZigCommandResult version = ZigCommandRunner.process().run(
                 List.of(zig.toString(), "version"),
                 zig.getParent(),
@@ -95,29 +93,4 @@ final class NativeRegistrationControlMachineShapeFixture {
         return assembly;
     }
 
-    private Path locateRealZig() {
-        String configured = System.getProperty("j2ll.realZig");
-        if (configured == null || configured.isBlank()) {
-            configured = System.getenv("J2LL_REAL_ZIG");
-        }
-        if (configured != null && !configured.isBlank()) {
-            return Path.of(configured).toAbsolutePath().normalize();
-        }
-        String path = System.getenv("PATH");
-        if (path == null || path.isBlank()) {
-            return null;
-        }
-        String executable = System.getProperty("os.name", "")
-                        .toLowerCase(java.util.Locale.ROOT)
-                        .contains("win")
-                ? "zig.exe"
-                : "zig";
-        return Arrays.stream(path.split(Pattern.quote(File.pathSeparator)))
-                .filter(directory -> !directory.isBlank())
-                .map(Path::of)
-                .map(directory -> directory.resolve(executable))
-                .filter(Files::isRegularFile)
-                .findFirst()
-                .orElse(null);
-    }
 }

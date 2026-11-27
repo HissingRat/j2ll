@@ -13,13 +13,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import xyz.melodysky.config.ResolvedConfig;
-import xyz.melodysky.toolchain.J2llHomeResolver;
+import xyz.melodysky.testsupport.ManagedZigTestSupport;
 import xyz.melodysky.toolchain.NativeLibraryName;
 import xyz.melodysky.toolchain.TargetTriple;
 import xyz.melodysky.toolchain.symbols.NativeBinaryPrivacyInspector;
@@ -62,18 +61,19 @@ class ProtectionCrossTargetEvidenceTest {
 
     @Test
     void allProtectionWorkItemsBuildAndAuditAcrossSixTargets() throws Exception {
-        Path j2llHome = realJ2llHome();
-        assumeTrue(j2llHome != null && Files.isRegularFile(zigExecutable(j2llHome)),
+        Path j2llHome = ManagedZigTestSupport.realJ2llHome();
+        Path zigExecutable = j2llHome == null ? null : managedZigExecutable(j2llHome);
+        assumeTrue(j2llHome != null && Files.isRegularFile(zigExecutable),
                 "set -Dj2ll.realHome=<distribution containing zig/zig(.exe)> "
-                        + "to run the real six-target protection evidence build");
-        assertEquals("0.15.2", runZigVersion(zigExecutable(j2llHome)));
+                        + "or run realZigTest to provision Zig automatically");
+        assertEquals("0.15.2", runZigVersion(zigExecutable));
 
         Path inputJar = ProgramProtectionNativeRuntimeE2eTest.compileFixture(temp);
         ResolvedConfig config =
                 ProgramProtectionNativeRuntimeE2eTest.matrixConfig(temp, inputJar);
         Path workspace = temp.resolve("out/protection-six-target");
         MainlinePipelineResult pipeline;
-        try (AutoCloseable ignored = useJ2llHome(j2llHome)) {
+        try (AutoCloseable ignored = ManagedZigTestSupport.useJ2llHome(j2llHome)) {
             pipeline = new MainlinePipeline().run(config, workspace);
         }
         assertTrue(pipeline.successful(), pipeline.diagnostics().toString());
@@ -354,18 +354,11 @@ class ProtectionCrossTargetEvidenceTest {
                 target.directoryName() + " UTF-16LE plaintext: " + sensitive);
     }
 
-    private Path realJ2llHome() {
-        String configured = System.getProperty("j2ll.realHome");
-        if (configured == null || configured.isBlank()) {
-            configured = System.getenv("J2LL_REAL_HOME");
-        }
-        return configured == null || configured.isBlank()
-                ? null
-                : Path.of(configured).toAbsolutePath().normalize();
-    }
-
-    private Path zigExecutable(Path home) {
-        return home.resolve("zig").resolve(isWindows() ? "zig.exe" : "zig");
+    private Path managedZigExecutable(Path home) {
+        return home.resolve("zig").resolve(
+                System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("win")
+                        ? "zig.exe"
+                        : "zig");
     }
 
     private String runZigVersion(Path zig) throws Exception {
@@ -375,19 +368,4 @@ class ProtectionCrossTargetEvidenceTest {
         return new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
     }
 
-    private AutoCloseable useJ2llHome(Path home) {
-        String previous = System.getProperty(J2llHomeResolver.OVERRIDE_PROPERTY);
-        System.setProperty(J2llHomeResolver.OVERRIDE_PROPERTY, home.toString());
-        return () -> {
-            if (previous == null) {
-                System.clearProperty(J2llHomeResolver.OVERRIDE_PROPERTY);
-            } else {
-                System.setProperty(J2llHomeResolver.OVERRIDE_PROPERTY, previous);
-            }
-        };
-    }
-
-    private boolean isWindows() {
-        return System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
-    }
 }

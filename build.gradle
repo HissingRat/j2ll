@@ -300,6 +300,47 @@ tasks.named('betaAcceptance') {
     mustRunAfter(tasks.named('test'))
 }
 
+tasks.register('realZigTest', Test) {
+    group = 'verification'
+    description = 'Runs the core real-Zig cross-target and host-runtime verification gates.'
+    dependsOn('buildDummy', 'testClasses')
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform()
+    filter {
+        includeTestsMatching 'xyz.melodysky.toolchain.ZigCrossTargetBuildTest.realManagedZigBuildsAndInspectsAllSixTargetsInOneInvocation'
+        includeTestsMatching 'xyz.melodysky.toolchain.NativeRegistrationControlCrossTargetMachineShapeTest.realManagedZigPreservesRoutesAndThreeOrEightChunksAcrossAllSixTargets'
+        includeTestsMatching 'xyz.melodysky.pipeline.ProtectionCrossTargetEvidenceTest.allProtectionWorkItemsBuildAndAuditAcrossSixTargets'
+        includeTestsMatching 'xyz.melodysky.pipeline.ProtectionStateNativeRuntimeE2eTest.internalizedFieldsAndHiddenMethodTableRunInRealHostJvm'
+    }
+    environment 'JAVA_HOME', System.getProperty('java.home')
+    systemProperty 'j2ll.autoProvisionTestZig', 'true'
+    systemProperty 'j2ll.testZigCacheRoot',
+            new File(gradle.gradleUserHomeDir, 'caches/j2ll/zig').absolutePath
+    systemProperty 'j2ll.gradleOffline', gradle.startParameter.offline.toString()
+
+    String configuredRealHome = System.getProperty('j2ll.realHome')
+    if (configuredRealHome != null && !configuredRealHome.isBlank()) {
+        systemProperty 'j2ll.realHome', configuredRealHome
+    }
+    String configuredRealZig = System.getProperty('j2ll.realZig')
+    if (configuredRealZig != null && !configuredRealZig.isBlank()) {
+        systemProperty 'j2ll.realZig', configuredRealZig
+    }
+
+    maxParallelForks = 1
+    failFast = true
+    testLogging {
+        events = ['failed', 'skipped']
+        exceptionFormat = 'full'
+        showStandardStreams = true
+    }
+}
+
+tasks.named('realZigTest') {
+    mustRunAfter(tasks.named('test'))
+}
+
 jar {
     manifest {
         attributes(

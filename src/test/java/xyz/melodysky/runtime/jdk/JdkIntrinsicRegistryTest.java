@@ -101,7 +101,9 @@ class JdkIntrinsicRegistryTest {
         List<JdkMethodId> bridgedMethods = List.of(
                 method("java/lang/Enum", "<init>", "(Ljava/lang/String;I)V"),
                 method("java/lang/Exception", "getMessage", "()Ljava/lang/String;"),
+                method("java/lang/String", "<init>", "([BLjava/lang/String;)V"),
                 method("java/lang/String", "<init>", "([BLjava/nio/charset/Charset;)V"),
+                method("java/lang/String", "getBytes", "(Ljava/lang/String;)[B"),
                 method("java/lang/String", "getBytes", "(Ljava/nio/charset/Charset;)[B"),
                 method("java/lang/String", "hashCode", "()I"),
                 method("java/lang/System", "exit", "(I)V"),
@@ -125,6 +127,7 @@ class JdkIntrinsicRegistryTest {
                 method("java/util/Base64", "getEncoder", "()Ljava/util/Base64$Encoder;"),
                 method("java/util/Base64$Decoder", "decode", "(Ljava/lang/String;)[B"),
                 method("java/util/Base64$Encoder", "encodeToString", "([B)Ljava/lang/String;"),
+                method("java/util/UUID", "toString", "()Ljava/lang/String;"),
                 method("javax/crypto/Cipher", "doFinal", "([B)[B"),
                 method("javax/crypto/Cipher", "getInstance", "(Ljava/lang/String;)Ljavax/crypto/Cipher;"),
                 method("javax/crypto/Cipher", "init", "(ILjava/security/Key;)V"),
@@ -132,7 +135,7 @@ class JdkIntrinsicRegistryTest {
                 method("javax/crypto/SecretKey", "getEncoded", "()[B"),
                 method("javax/crypto/spec/IvParameterSpec", "<init>", "([B)V"));
 
-        assertEquals(32, bridgedMethods.size());
+        assertEquals(35, bridgedMethods.size());
         for (JdkMethodId method : bridgedMethods) {
             JdkIntrinsic intrinsic = registry.lookup(method.owner(), method.name(), method.descriptor()).orElseThrow();
             assertEquals(JdkMethodPolicy.JVM_HELPER_BRIDGE, intrinsic.policy(), method.methodKey());

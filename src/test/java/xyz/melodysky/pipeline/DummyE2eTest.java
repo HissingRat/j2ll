@@ -29,7 +29,7 @@ import org.junit.jupiter.api.io.TempDir;
 import xyz.melodysky.config.ConfigLoader;
 import xyz.melodysky.config.ResolvedConfig;
 import xyz.melodysky.protection.audit.HashOnlyEvidence;
-import xyz.melodysky.testsupport.DummyManagedZigTestSupport;
+import xyz.melodysky.testsupport.ManagedZigTestSupport;
 import xyz.melodysky.testsupport.dummy.DummyMethodExpectation;
 import xyz.melodysky.testsupport.dummy.DummyMethodMatrix;
 import xyz.melodysky.testsupport.dummy.DummyMethodOutcomeAsserter;
@@ -65,7 +65,7 @@ class DummyE2eTest {
 
         Path workspace = workspace(profile);
         MainlinePipelineResult pipeline;
-        try (AutoCloseable ignored = DummyManagedZigTestSupport.use()) {
+        try (AutoCloseable ignored = ManagedZigTestSupport.useForDummy()) {
             pipeline = new MainlinePipeline().run(
                     config(inputJar, DummyMethodMatrix.selectors(expectations)),
                     workspace,

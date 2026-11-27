@@ -37,7 +37,7 @@ import xyz.melodysky.analysis.world.WholeProgramAnalysisFeature;
 import xyz.melodysky.analysis.world.WholeProgramAnalysisPolicy;
 import xyz.melodysky.config.ConfigLoader;
 import xyz.melodysky.config.ResolvedConfig;
-import xyz.melodysky.testsupport.DummyManagedZigTestSupport;
+import xyz.melodysky.testsupport.ManagedZigTestSupport;
 import xyz.melodysky.toolchain.HostPlatform;
 import xyz.melodysky.toolchain.TargetTriple;
 
@@ -56,7 +56,7 @@ class DummyMethodInternalizationE2eTest {
         ChildRun original = runJar(inputJar, "basic");
         Path workspace = temp.resolve("public-static-workspace");
         MainlinePipelineResult pipeline;
-        try (AutoCloseable ignored = DummyManagedZigTestSupport.use()) {
+        try (AutoCloseable ignored = ManagedZigTestSupport.useForDummy()) {
             pipeline = new MainlinePipeline().run(
                     config(
                             inputJar,
@@ -149,7 +149,7 @@ class DummyMethodInternalizationE2eTest {
         ChildRun original = runJar(inputJar, "fixture");
         Path workspace = temp.resolve("closed-world-workspace");
         MainlinePipelineResult pipeline;
-        try (AutoCloseable ignored = DummyManagedZigTestSupport.use()) {
+        try (AutoCloseable ignored = ManagedZigTestSupport.useForDummy()) {
             pipeline = new MainlinePipeline().run(
                     config(
                             inputJar,

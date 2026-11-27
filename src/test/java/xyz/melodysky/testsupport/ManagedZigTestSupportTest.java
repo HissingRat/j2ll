@@ -2,6 +2,7 @@ package xyz.melodysky.testsupport;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -11,9 +12,8 @@ import java.nio.file.Path;
 import java.util.Locale;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import xyz.melodysky.toolchain.J2llHomeResolver;
 
-class DummyManagedZigTestSupportTest {
+class ManagedZigTestSupportTest {
     @TempDir
     Path temp;
 
@@ -25,11 +25,18 @@ class DummyManagedZigTestSupportTest {
         Files.writeString(executable, "");
         Path cache = temp.resolve("cache");
 
-        try (AutoCloseable ignored = DummyManagedZigTestSupport.use(explicit, cache, true)) {
-            assertEquals(explicit.toAbsolutePath().normalize().toString(),
-                    System.getProperty(J2llHomeResolver.OVERRIDE_PROPERTY));
-            assertFalse(Files.exists(cache));
-        }
+        Path resolved = ManagedZigTestSupport.resolveJ2llHome(explicit, cache, true, true);
+
+        assertEquals(explicit.toAbsolutePath().normalize(), resolved);
+        assertFalse(Files.exists(cache));
+    }
+
+    @Test
+    void optInDisabledDoesNotCreateOrReadAutomaticCache() throws Exception {
+        Path cache = temp.resolve("cache");
+
+        assertNull(ManagedZigTestSupport.resolveJ2llHome(null, cache, false, false));
+        assertFalse(Files.exists(cache));
     }
 
     @Test
@@ -38,7 +45,7 @@ class DummyManagedZigTestSupportTest {
 
         IOException error = assertThrows(
                 IOException.class,
-                () -> DummyManagedZigTestSupport.use(null, cache, true));
+                () -> ManagedZigTestSupport.resolveJ2llHome(null, cache, true, true));
 
         assertTrue(error.getMessage().contains("failed to download managed Zig 0.15.2"));
         assertTrue(error.getCause().getMessage().contains("Gradle offline mode"));

@@ -12,7 +12,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
-import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
@@ -27,8 +26,8 @@ import org.objectweb.asm.tree.ClassNode;
 import xyz.melodysky.config.ConfigLoader;
 import xyz.melodysky.config.ResolvedConfig;
 import xyz.melodysky.testsupport.JvmRunResult;
+import xyz.melodysky.testsupport.ManagedZigTestSupport;
 import xyz.melodysky.toolchain.HostPlatform;
-import xyz.melodysky.toolchain.J2llHomeResolver;
 import xyz.melodysky.toolchain.NativeLibraryName;
 import xyz.melodysky.toolchain.TargetTriple;
 import xyz.melodysky.toolchain.symbols.NativeBinaryPrivacyInspector;
@@ -41,11 +40,12 @@ class ProtectionStateNativeRuntimeE2eTest implements Opcodes {
 
     @Test
     void internalizedFieldsAndHiddenMethodTableRunInRealHostJvm() throws Exception {
-        Path j2llHome = realJ2llHome();
-        assumeTrue(j2llHome != null && Files.isRegularFile(zigExecutable(j2llHome)),
+        Path j2llHome = ManagedZigTestSupport.realJ2llHome();
+        Path zigExecutable = j2llHome == null ? null : managedZigExecutable(j2llHome);
+        assumeTrue(j2llHome != null && Files.isRegularFile(zigExecutable),
                 "set -Dj2ll.realHome=<distribution containing zig/zig(.exe)> "
-                        + "to run the real native protection-state E2E");
-        assertEquals("0.15.2", runZigVersion(zigExecutable(j2llHome)));
+                        + "or run realZigTest to provision Zig automatically");
+        assertEquals("0.15.2", runZigVersion(zigExecutable));
 
         Path inputJar = temp.resolve("native-state.jar");
         writeJar(inputJar, nativeStateClass(), nativeStateChildClass());
@@ -53,7 +53,7 @@ class ProtectionStateNativeRuntimeE2eTest implements Opcodes {
         Path workspace = temp.resolve("out/native-state");
 
         MainlinePipelineResult pipeline;
-        try (AutoCloseable ignored = useJ2llHome(j2llHome)) {
+        try (AutoCloseable ignored = ManagedZigTestSupport.useJ2llHome(j2llHome)) {
             pipeline = new MainlinePipeline().run(
                     config,
                     workspace,
@@ -780,18 +780,11 @@ class ProtectionStateNativeRuntimeE2eTest implements Opcodes {
         write.visitEnd();
     }
 
-    private Path realJ2llHome() {
-        String configured = System.getProperty("j2ll.realHome");
-        if (configured == null || configured.isBlank()) {
-            configured = System.getenv("J2LL_REAL_HOME");
-        }
-        return configured == null || configured.isBlank()
-                ? null
-                : Path.of(configured).toAbsolutePath().normalize();
-    }
-
-    private Path zigExecutable(Path home) {
-        return home.resolve("zig").resolve(isWindows() ? "zig.exe" : "zig");
+    private Path managedZigExecutable(Path home) {
+        return home.resolve("zig").resolve(
+                System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("win")
+                        ? "zig.exe"
+                        : "zig");
     }
 
     private String runZigVersion(Path zig) throws Exception {
@@ -801,19 +794,10 @@ class ProtectionStateNativeRuntimeE2eTest implements Opcodes {
         return new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
     }
 
-    private AutoCloseable useJ2llHome(Path home) {
-        String previous = System.getProperty(J2llHomeResolver.OVERRIDE_PROPERTY);
-        System.setProperty(J2llHomeResolver.OVERRIDE_PROPERTY, home.toString());
-        return () -> {
-            if (previous == null) {
-                System.clearProperty(J2llHomeResolver.OVERRIDE_PROPERTY);
-            } else {
-                System.setProperty(J2llHomeResolver.OVERRIDE_PROPERTY, previous);
-            }
-        };
+    private boolean isWindows() {
+        return System.getProperty("os.name", "")
+                .toLowerCase(java.util.Locale.ROOT)
+                .contains("win");
     }
 
-    private boolean isWindows() {
-        return System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
-    }
 }
