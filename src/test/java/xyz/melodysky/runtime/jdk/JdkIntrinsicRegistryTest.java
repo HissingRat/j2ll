@@ -219,6 +219,21 @@ class JdkIntrinsicRegistryTest {
         }
     }
 
+    @Test
+    void bridgesNamedCharsetAndUuidMethodsByExactSignature() {
+        JdkIntrinsicRegistry registry = JdkIntrinsicRegistry.defaultRegistry();
+        for (JdkMethodId method : List.of(
+                method("java/lang/String", "<init>", "([BLjava/lang/String;)V"),
+                method("java/lang/String", "getBytes", "(Ljava/lang/String;)[B"),
+                method("java/util/UUID", "toString", "()Ljava/lang/String;"))) {
+            assertEquals(JdkMethodPolicy.JVM_HELPER_BRIDGE, registry.lookup(
+                    method.owner(), method.name(), method.descriptor()).orElseThrow().policy(), method.methodKey());
+        }
+        assertTrue(registry.lookup("java/lang/String", "getBytes", "()[B").isEmpty());
+        assertTrue(registry.lookup("java/lang/String", "<init>", "([BIILjava/lang/String;)V").isEmpty());
+        assertTrue(registry.lookup("java/util/UUID", "toString", "(I)Ljava/lang/String;").isEmpty());
+    }
+
     private JdkMethodId method(String owner, String name, String descriptor) {
         return new JdkMethodId(owner, name, descriptor);
     }

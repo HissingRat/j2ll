@@ -861,6 +861,7 @@ native surface；`NativeImplementationBodyPlanner`、`NativeDirectCallTargetReso
 
 - `runtime.metadata`：`RuntimeMetadataIndex`、class/method/field/annotation/signature/record/nest/inner/class-init metadata、validator 和 stable dump writer。
 - `runtime.jdk`：`JdkIntrinsicRegistry` 和 JDK direct/helper/skipped policy。String/StringBuilder/System.arraycopy/Math/boxing/Objects 等 supported helper path在这里声明；unsupported caller shape 返回稳定 skipped reason，不在 native code 中重建 JDK object layout。
+- `runtime.jdk.JdkGenericBridgePolicies`：集中声明逐descriptor审核的普通JVM dispatch，包括named-charset `String(byte[], String)` / `getBytes(String)`与`UUID.toString()`；复用既有constructor/virtual tokenized bridge，不新增Java runtime class或native字符集/UUID实现。
 - `runtime.jni`：`JniTypeMapper`、`JniMethodDescriptor`、`JniReferencePolicy`、`JniLocalFramePlan`、pending exception policy。
 - `runtime.jni` 的 `RuntimeLocalAbiPlanner` / `RuntimeLocalAbiPlan`：为
   concrete-binding field/dispatch/reflection helper 派生 build-scoped 物理参数排列；
